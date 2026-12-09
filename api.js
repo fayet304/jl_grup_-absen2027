@@ -6,7 +6,7 @@ const SESSION_KEY = 'jlgroup_session_v1';
 
 // Endpoint default dari proyek Anda
 const DEFAULT_ENDPOINT =
-  'https://script.google.com/macros/s/AKfycbz6r5dZlmjPFANDwhDyw_CdCuKCZwC-ggs7VfbpWjtfmGIokwYpUpXV11DALknERxSd0w/exec';
+  'https://script.google.com/macros/s/AKfycbw5OvfOuJZzM2BkpBdEmHugkBZbqgL2Ur_MgLEFOUhyeGymorECUOaHFlxbIA2MvVyq/exec';
 
 export const SHEETS = [
   'Karyawan',
