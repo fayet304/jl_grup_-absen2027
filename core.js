@@ -1,0 +1,498 @@
+/* =====================================================================
+   ABSENSI KARYAWAN — CORE (inti aplikasi)
+   Isi file ini: pengaturan bawaan, database, alat bantu, login, profil,
+   tampilan kerangka (menu samping/bawah) dan pemuat menu.
+   Menu-menu ada di file terpisah: menu-*.js (daftarnya di menus.js).
+   ===================================================================== */
+
+/* ---------- pengaturan bawaan ---------- */
+const DEF_SETTINGS = {
+  namaUsaha: 'JL GRUP',
+  wajibSelfie: true,
+  wajibLokasi: false,
+  kantorLat: '', kantorLng: '', radius: 100,
+  ipCek: false, ipGlobal: []
+};
+// Hak akses umum (bukan menu). Hak akses "buka menu" dibuat otomatis dari tiap file menu.
+const AKSES_UMUM = [
+  { id: 'lihatSemua',  label: 'Lihat data semua karyawan',        akses: { admin: true, supervisor: true,  karyawan: false } },
+  { id: 'setujuiIzin', label: 'Setujui / tolak izin tidak masuk', akses: { admin: true, supervisor: true,  karyawan: false } }
+];
+const ROLE_LABEL = { admin:'Admin', supervisor:'Supervisor', karyawan:'Karyawan' };
+const JENIS_CUTI = ['Sakit', 'Cuti', 'Keperluan keluarga', 'Lainnya'];
+const HARI = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+const HARI_URUT = [1,2,3,4,5,6,0];
+const BULAN = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+
+/* ---------- penyimpanan lokal ---------- */
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } },
+  del(k){ try{ localStorage.removeItem(k); }catch(e){} }
+};
+const P = 'ab2_';
+
+/* =====================================================================
+   DATABASE
+   - API_URL kosong (di menus.js)  → data tersimpan di browser HP ini saja (mode coba)
+   - API_URL berisi link Apps Script → data tersimpan di Google Sheets (semua HP sama)
+   Menu cukup memakai: simpan(col, obj) · hapus(col, id) · simpanSetting(s) · simpanRoleDB(r)
+   Koleksi: users, divisi, shifts, izinTypes, absen, breaks, cuti (+ settings & roles)
+   ===================================================================== */
+const KOLEKSI = ['users','divisi','shifts','izinTypes','absen','breaks','cuti'];
+const ONLINE = typeof API_URL !== 'undefined' && /^https?:\/\//.test(String(API_URL).trim());
+
+/* ---- mode coba: simpan di browser ---- */
+const DB_LOKAL = {
+  async info(){
+    const adm = LS.get(P + 'users', []).find(u => u.username === 'admin');
+    return { namaUsaha: Object.assign({}, DEF_SETTINGS, LS.get(P + 'settings', {})).namaUsaha, passAwal: !!adm && adm.pass === await hash('admin123') };
+  },
+  async login(username, pass){
+    const u = LS.get(P + 'users', []).find(x => x.username === username);
+    if (!u || u.pass !== pass) throw new Error('Username atau password salah');
+    if (u.aktif === false) throw new Error('Akun ini dinonaktifkan');
+    return { token: 'lokal', userId: u.id };
+  },
+  async logout(){},
+  async all(){
+    const o = {}; KOLEKSI.forEach(c => o[c] = LS.get(P + c, []));
+    o.settings = LS.get(P + 'settings', {}); o.roles = LS.get(P + 'roles', {});
+    return o;
+  },
+  async put(col, obj){
+    const a = LS.get(P + col, []);
+    const i = a.findIndex(x => x.id === obj.id);
+    if (col === 'users' && !obj.pass && i >= 0) obj.pass = a[i].pass;     // password kosong = tidak diganti
+    if (i >= 0) a[i] = obj; else a.push(obj);
+    if (LS.set(P + col, a)) return obj;
+    if (col === 'absen') { buangFotoLama(a); if (LS.set(P + col, a)) return obj; }
+    throw new Error('Memori penyimpanan HP penuh');
+  },
+  async remove(col, id){ LS.set(P + col, LS.get(P + col, []).filter(x => x.id !== id)); return true; },
+  async saveSettings(s){ LS.set(P + 'settings', s); return s; },
+  async saveRoles(r){ LS.set(P + 'roles', r); return r; },
+  async profil(d){
+    const a = LS.get(P + 'users', []), u = a.find(x => x.id === S.session.userId);
+    if (!u) throw new Error('Akun tidak ditemukan');
+    if (d.passBaru) { if (u.pass !== d.passLama) throw new Error('Password lama salah'); u.pass = d.passBaru; }
+    u.nama = d.nama; u.telp = d.telp; LS.set(P + 'users', a);
+    return u;
+  },
+  async resetAll(){ try{ Object.keys(localStorage).filter(k => k.startsWith(P)).forEach(k => localStorage.removeItem(k)); }catch(e){} }
+};
+function buangFotoLama(a){
+  [...a].sort((x, y) => x.masuk.waktu < y.masuk.waktu ? 1 : -1).slice(40)
+    .forEach(r => { if (r.masuk) r.masuk.foto = null; if (r.pulang) r.pulang.foto = null; });
+}
+
+/* ---- mode online: Google Apps Script ---- */
+let sibuk = 0;
+function tandaSibuk(n){ sibuk = Math.max(0, sibuk + n); document.body.classList.toggle('sibuk', sibuk > 0); }
+async function api(action, data = {}){
+  tandaSibuk(1);
+  try {
+    let r;
+    try {
+      r = await fetch(String(API_URL).trim(), {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({ action, token: S.session && S.session.token }, data))
+      });
+    } catch (e) { throw new Error('Tidak bisa terhubung ke server. Cek internet kamu.'); }
+    let j;
+    try { j = await r.json(); } catch (e) { throw new Error('Balasan server tidak dikenali. Cek API_URL di menus.js.'); }
+    if (!j.ok) {
+      if (j.error === 'SESI_HABIS') { keluarPaksa('Sesi berakhir, silakan login lagi'); throw new Error('Sesi berakhir'); }
+      throw new Error(j.error || 'Gagal memproses');
+    }
+    return j.data;
+  } finally { tandaSibuk(-1); }
+}
+const DB_ONLINE = {
+  info:         ()          => api('info'),
+  login:        (username, pass) => api('login', { username, pass }),
+  logout:       ()          => api('logout').catch(() => {}),
+  all:          ()          => api('all'),
+  put:          (col, obj)  => api('put', { col, obj }),
+  remove:       (col, id)   => api('remove', { col, id }),
+  saveSettings: s           => api('saveSettings', { data: s }),
+  saveRoles:    r           => api('saveRoles', { data: r }),
+  profil:       d           => api('profil', { data: d }),
+  async resetAll(){ throw new Error('Mode online: data dihapus langsung dari Google Sheets'); }
+};
+const DB = ONLINE ? DB_ONLINE : DB_LOKAL;
+
+/* ---- data yang sedang dipakai aplikasi (disimpan di memori, D) ---- */
+async function muatData(){
+  const raw = await DB.all();
+  const o = {};
+  KOLEKSI.forEach(c => o[c] = raw[c] || []);
+  o.settings = Object.assign({}, DEF_SETTINGS, raw.settings || {});
+  o.rolesRaw = raw.roles || {};
+  o.roles = gabungRole(o.rolesRaw);
+  D = o; S.dimuat = Date.now();
+}
+function gabungRole(r){
+  const out = {};
+  for (const role of Object.keys(ROLE_LABEL)) {
+    out[role] = {};
+    for (const a of daftarAkses()) {
+      const v = r[role] && r[role][a.id];
+      out[role][a.id] = role === 'admin' ? true                       // admin selalu punya semua akses
+        : (v !== undefined ? !!v : !!(a.akses || {})[role]);
+    }
+  }
+  return out;
+}
+async function simpan(col, obj){
+  const saved = await DB.put(col, obj);
+  const a = D[col], i = a.findIndex(x => x.id === saved.id);
+  if (i >= 0) a[i] = saved; else a.push(saved);
+  return saved;
+}
+async function hapus(col, id){
+  await DB.remove(col, id);
+  D[col] = D[col].filter(x => x.id !== id);
+}
+async function simpanSetting(s){ D.settings = Object.assign({}, DEF_SETTINGS, await DB.saveSettings(s)); }
+async function simpanRoleDB(r){ D.rolesRaw = await DB.saveRoles(r); D.roles = gabungRole(D.rolesRaw); }
+
+/* ---------- helper ---------- */
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2, '0');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const today = () => ymd(new Date());
+const toMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const fmtTgl = s => { const [y, m, d] = s.split('-').map(Number); const dt = new Date(y, m - 1, d); return `${HARI[dt.getDay()]}, ${d} ${BULAN[m - 1]} ${y}`; };
+const fmtTglPendek = s => { const [, m, d] = s.split('-').map(Number); return `${d} ${BULAN[m - 1]}`; };
+const mmss = s => pad(Math.floor(s / 60)) + ':' + pad(s % 60);
+const jamDari = iso => hm(new Date(iso));
+
+async function hash(p){
+  if (window.crypto && crypto.subtle) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('absen::' + p));
+    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+  return 'p:' + p;
+}
+function toast(msg, ms = 2800){
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+function avatar(u, lg){
+  const colors = ['#2563eb','#0891b2','#7c3aed','#d97706','#e11d48','#059669','#4f46e5','#c026d3'];
+  let h = 0; for (const c of u.nama) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const ini = u.nama.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  return `<span class="avatar ${lg ? 'lg' : ''}" style="background:${colors[h % colors.length]}">${esc(ini)}</span>`;
+}
+function badge(text, cls){ return `<span class="badge ${cls || ''}">${esc(text)}</span>`; }
+function jarakMeter(lat1, lon1, lat2, lon2){
+  const R = 6371000, rad = x => x * Math.PI / 180;
+  const a = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lon2 - lon1) / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+}
+function ambilLokasi(){
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('HP tidak mendukung GPS'));
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, akurasi: Math.round(p.coords.accuracy) }),
+      e => rej(new Error(e.code === 1 ? 'Izin lokasi ditolak' : 'Lokasi tidak didapat')),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  });
+}
+let IPCACHE = { ip: null, t: 0 };
+async function ambilIP(){
+  if (IPCACHE.ip && Date.now() - IPCACHE.t < 60000) return IPCACHE.ip;
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 7000);
+  try {
+    const r = await fetch('https://api.ipify.org?format=json', { signal: ctl.signal, cache: 'no-store' });
+    const j = await r.json(); IPCACHE = { ip: j.ip, t: Date.now() }; return j.ip;
+  } catch (e) { throw new Error('IP tidak bisa dicek (cek internet)'); }
+  finally { clearTimeout(tm); }
+}
+
+/* ---------- ikon ---------- */
+const sv = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const I = {
+  dash:   sv('<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'),
+  absen:  sv('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  users:  sv('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.6c2.5.3 4.3 2.1 5 5"/>'),
+  kasir:  sv('<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>'),
+  logout: sv('<path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M14 16l4-4-4-4M18 12H8"/>')
+};
+/* =====================================================================
+   PENDAFTARAN MENU
+   Setiap file menu-*.js memanggil daftarMenu({...}) untuk mendaftarkan diri.
+   ===================================================================== */
+const MENUS = [];
+function daftarMenu(m){
+  // m = { id, label, icon, urutan, akses:{admin,supervisor,karyawan}, render() }
+  if (MENUS.some(x => x.id === m.id)) return console.warn('Menu ganda:', m.id);
+  MENUS.push(Object.assign({ urutan: 50, akses: { admin: true } }, m));
+  MENUS.sort((a, b) => a.urutan - b.urutan);
+}
+// semua hak akses: "buka menu X" + akses umum
+function daftarAkses(){
+  return [
+    ...MENUS.map(m => ({ id: m.id, label: 'Buka menu ' + m.label, akses: m.akses })),
+    ...AKSES_UMUM
+  ];
+}
+// Logo brand: diambil dari file LOGO (atur di menus.js). Kalau file belum ada, pakai ikon jam.
+function logoBrand(){
+  const f = typeof LOGO !== 'undefined' ? LOGO : 'logo.png';
+  const v = typeof VERSI !== 'undefined' ? VERSI : '1';
+  return `<span class="logo-box"><img src="${f}?v=${v}" alt="Logo" onerror="this.parentNode.classList.add('nologo')">${I.absen}</span>`;
+}
+const MENU_KELUAR = { id: 'logout', label: 'Keluar', icon: I.logout };
+
+/* ---------- state ---------- */
+let D = null, ME = null, PERM = {}, tickTimer = null, camStream = null;
+const S = { session: LS.get(P + 'session', null), page: 'dashboard', sub: {}, q: '', divF: '' };
+
+/* ---------- data awal mode coba (sekali saja) ---------- */
+async function seedLokal(){
+  if (LS.get(P + 'seeded', false)) return;
+  const dv = { id: uid(), nama: 'Umum' };
+  await DB_LOKAL.put('divisi', dv);
+  await DB_LOKAL.put('divisi', { id: uid(), nama: 'Kasir' });
+  const sh = { id: uid(), nama: 'Pagi', masuk: '08:00', pulang: '17:00', toleransi: 10, hari: [1,2,3,4,5,6] };
+  await DB_LOKAL.put('shifts', sh);
+  await DB_LOKAL.put('shifts', { id: uid(), nama: 'Siang', masuk: '14:00', pulang: '22:00', toleransi: 10, hari: [1,2,3,4,5,6] });
+  await DB_LOKAL.put('shifts', { id: uid(), nama: 'Malam', masuk: '22:00', pulang: '06:00', toleransi: 10, hari: [0,1,2,3,4,5,6] });
+  const izin = [
+    ['🚬','Merokok',5,4,'',''], ['🕌','Ibadah',15,5,'',''], ['🚻','Toilet',10,0,'',''],
+    ['🍽️','Makan',30,1,'11:00','14:00'], ['📝','Lainnya',10,2,'','']
+  ];
+  for (const [ikon, nama, durasi, kuota, dari, sampai] of izin)
+    await DB_LOKAL.put('izinTypes', { id: uid(), ikon, nama, durasi, kuota, dari, sampai, aktif: true });
+  await DB_LOKAL.put('users', {
+    id: uid(), nama: 'Administrator', username: 'admin', pass: await hash('admin123'), telp: '',
+    role: 'admin', divisiId: dv.id, shiftId: sh.id, ipList: [], wajibAbsen: false, aktif: true, dibuat: new Date().toISOString()
+  });
+  LS.set(P + 'seeded', true);
+}
+/* ---------- logika absen ---------- */
+const shiftOf = u => D.shifts.find(s => s.id === u.shiftId);
+const divOf = u => D.divisi.find(d => d.id === u.divisiId);
+const isWorkday = (u, d) => { const sh = shiftOf(u); return !sh || sh.hari.includes(d.getDay()); };
+const activeBreak = id => D.breaks.find(b => b.userId === id && !b.selesai);
+const deadline = b => new Date(new Date(b.mulai).getTime() + b.durasi * 60000).toISOString();
+function openRec(id){
+  const now = Date.now();
+  return D.absen.filter(r => r.userId === id && r.masuk && !r.pulang && now < (r.shiftEnd
+      ? new Date(r.shiftEnd).getTime() + 8 * 3600e3
+      : new Date(r.masuk.waktu).getTime() + 20 * 3600e3))
+    .sort((a, b) => a.masuk.waktu < b.masuk.waktu ? 1 : -1)[0];
+}
+const cutiOn = (id, tgl) => D.cuti.find(c => c.userId === id && c.status === 'disetujui' && c.dari <= tgl && c.sampai >= tgl);
+function statusUser(u){
+  const t = today();
+  const rec = openRec(u.id) || D.absen.find(r => r.userId === u.id && r.tanggal === t);
+  if (rec) {
+    if (rec.pulang) return { k: 'pulang', label: 'Pulang ' + rec.pulang.jam, cls: '', rec };
+    const b = activeBreak(u.id);
+    if (b) return { k: 'keluar', label: b.ikon + ' ' + b.nama, cls: 'b-pur', rec };
+    return { k: 'hadir', label: rec.masuk.status, cls: rec.masuk.terlambat ? 'b-warn' : 'b-ok', rec };
+  }
+  const c = cutiOn(u.id, t);
+  if (c) return { k: 'izin', label: 'Izin ' + c.jenis.toLowerCase(), cls: 'b-info' };
+  if (!isWorkday(u, new Date())) return { k: 'libur', label: 'Libur', cls: '' };
+  return { k: 'belum', label: 'Belum absen', cls: 'b-bad' };
+}
+// kotak hitung mundur izin keluar (dipakai Dashboard & Absensi)
+function bannerIzin(b){
+  return `<div class="banner"><div>${b.ikon} Sedang izin <b>${esc(b.nama)}</b> sejak ${jamDari(b.mulai)} (jatah ${b.durasi} menit)</div>
+    <div class="cd" data-until="${deadline(b)}">--:--</div>
+    <button class="btn" onclick="selesaiIzin()">Saya sudah kembali</button></div>`;
+}
+const ipAllowedFor = u => (u.ipList && u.ipList.length) ? u.ipList : (D.settings.ipGlobal || []);
+
+/* =====================================================================
+   RENDER
+   ===================================================================== */
+// Dipanggil dari index.html: muat semua file menu dulu, lalu jalankan aplikasi
+async function mulai(){
+  const versi = typeof VERSI !== 'undefined' ? VERSI : '1';
+  for (const f of (typeof DAFTAR_MENU !== 'undefined' ? DAFTAR_MENU : [])) {
+    await new Promise(res => {
+      const sc = document.createElement('script');
+      sc.src = f + '?v=' + versi;
+      sc.onload = res;
+      sc.onerror = () => { console.error('Gagal memuat ' + f); toast('File ' + f + ' tidak ditemukan'); res(); };
+      document.body.appendChild(sc);
+    });
+  }
+  if (!ONLINE) await seedLokal();
+  render(true);
+}
+
+async function render(muatUlang){
+  clearInterval(tickTimer);
+  if (!S.session) return renderLogin();
+  if (!D || muatUlang || !ONLINE) {
+    if (ONLINE && !D) $('#app').innerHTML = `<div class="login"><div class="muted">Memuat data…</div></div>`;
+    try { await muatData(); }
+    catch (e) { if (S.session) renderGagal(e.message); return; }
+  }
+  document.title = D.settings.namaUsaha;
+  ME = D.users.find(u => u.id === S.session.userId && u.aktif !== false);
+  if (!ME) return keluarPaksa('Akun tidak ditemukan atau dinonaktifkan');
+  PERM = D.roles[ME.role] || {};
+  const menus = [...MENUS.filter(m => PERM[m.id]), MENU_KELUAR];
+  if (!PERM[S.page]) S.page = menus[0].id;
+  const nav = m => `<button class="nav ${S.page === m.id ? 'on' : ''} ${m.id === 'logout' ? 'out' : ''}" onclick="go('${m.id}')">${m.icon}<span>${m.label}</span></button>`;
+  const title = (MENUS.find(m => m.id === S.page) || {}).label || 'Absensi';
+  $('#app').innerHTML = `
+    <div class="shell">
+      <aside class="side">
+        <div class="brand">${logoBrand()}<span>${esc(D.settings.namaUsaha)}</span></div>
+        <nav style="display:flex;flex-direction:column;gap:4px;flex:1">${menus.map(nav).join('')}</nav>
+      </aside>
+      <div class="body">
+        <header class="top">
+          <div><h1>${title}</h1><small>${fmtTgl(today())} · <span data-clock></span></small></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            ${ONLINE ? `<button class="me refresh" title="Muat ulang data" onclick="render(true)">⟳</button>` : ''}
+            <button class="me" onclick="bukaProfil()">${avatar(ME)}<span>${esc(ME.nama.split(' ')[0])}</span></button>
+          </div>
+        </header>
+        ${ONLINE ? '' : `<div class="mode-coba">Mode coba — data hanya tersimpan di HP ini</div>`}
+        <main id="main"></main>
+      </div>
+      <nav class="bottom">${menus.map(nav).join('')}</nav>
+    </div>`;
+  const menu = MENUS.find(m => m.id === S.page);
+  if (menu) menu.render(); else $('#main').innerHTML = '<div class="card empty">Belum ada menu yang bisa kamu buka. Hubungi admin.</div>';
+  tick(); tickTimer = setInterval(tick, 1000);
+}
+function renderGagal(msg){
+  $('#app').innerHTML = `<div class="login"><div class="login-box" style="text-align:center">
+    <h1 style="font-size:18px;margin-bottom:8px">Gagal memuat data</h1>
+    <p class="muted" style="margin-bottom:16px">${esc(msg)}</p>
+    <button class="btn" onclick="render(true)">Coba lagi</button>
+    <button class="btn ghost" style="margin-top:10px" onclick="keluarPaksa()">Keluar</button></div></div>`;
+}
+function keluarPaksa(pesan){
+  S.session = null; LS.del(P + 'session'); D = null; ME = null; closeModal();
+  if (pesan) toast(pesan);
+  render();
+}
+function tick(){
+  const now = new Date();
+  document.querySelectorAll('[data-clock]').forEach(el => el.textContent = hm(now) + ':' + pad(now.getSeconds()));
+  document.querySelectorAll('[data-until]').forEach(el => {
+    const left = Math.round((new Date(el.dataset.until) - now) / 1000);
+    if (left >= 0) { el.textContent = mmss(left); el.classList.remove('over'); }
+    else { el.textContent = '+' + mmss(-left) + ' lewat'; el.classList.add('over'); }
+  });
+}
+function go(id){
+  if (id === 'logout') return logout();
+  S.page = id; render(); window.scrollTo(0, 0);
+}
+function logout(){
+  if (!confirm('Keluar dari akun ini?')) return;
+  DB.logout();
+  S.page = 'dashboard'; keluarPaksa();
+}
+function setSub(page, v){ S.sub[page] = v; render(); }
+function tabs(page, items){
+  const cur = S.sub[page] || items[0][0];
+  return { cur, html: `<div class="tabs">${items.map(([k, l]) => `<button class="${cur === k ? 'on' : ''}" onclick="setSub('${page}','${k}')">${l}</button>`).join('')}</div>` };
+}
+function modal(html){
+  closeModal();
+  const m = document.createElement('div'); m.className = 'modal'; m.id = 'mdl';
+  m.innerHTML = `<div class="sheet">${html}</div>`;
+  m.addEventListener('click', e => { if (e.target === m) closeModal(); });
+  document.body.appendChild(m);
+}
+function closeModal(){
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  $('#mdl')?.remove();
+}
+function togglePw(id, b){ const i = $('#' + id); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Lihat' : 'Tutup'; }
+
+/* =================== LOGIN =================== */
+async function renderLogin(){
+  let info = { namaUsaha: 'JL GRUP', passAwal: false }, err = '';
+  try { info = await DB.info(); } catch (e) { err = e.message; }
+  if (S.session) return render(true);           // sudah login saat menunggu
+  document.title = info.namaUsaha;
+  $('#app').innerHTML = `
+    <div class="login"><div class="login-box">
+      <div class="logo">${logoBrand()}</div>
+      <h1>${esc(info.namaUsaha)}</h1>
+      <p class="muted">Masuk untuk melanjutkan</p>
+      <form onsubmit="doLogin(event)">
+        <label>Username</label>
+        <input id="lgU" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <label>Password</label>
+        <div class="pw"><input id="lgP" type="password" autocomplete="current-password" required>
+          <button type="button" onclick="togglePw('lgP',this)">Lihat</button></div>
+        <button class="btn" id="lgBtn" style="margin-top:18px">Masuk</button>
+      </form>
+      ${err ? `<div class="note" style="margin:16px 0 0">${esc(err)}</div>` : ''}
+      ${info.passAwal ? `<div class="note" style="margin:16px 0 0">Akun awal: <b>admin</b> / <b>admin123</b>. Segera ganti password lewat tombol profil di pojok kanan atas.</div>` : ''}
+      ${ONLINE ? '' : `<p class="muted" style="margin-top:14px;text-align:center">Mode coba (belum tersambung database)</p>`}
+    </div></div>`;
+}
+async function doLogin(e){
+  e.preventDefault();
+  const u = $('#lgU').value.trim().toLowerCase(), p = $('#lgP').value, btn = $('#lgBtn');
+  btn.disabled = true; btn.textContent = 'Memeriksa…';
+  try {
+    const r = await DB.login(u, await hash(p));
+    S.session = { token: r.token, userId: r.userId }; LS.set(P + 'session', S.session);
+    S.page = 'dashboard'; S.sub = {}; D = null;
+    render(true);
+  } catch (err) {
+    btn.disabled = false; btn.textContent = 'Masuk';
+    toast(err.message);
+  }
+}
+
+/* =================== PROFIL SAYA =================== */
+function bukaProfil(){
+  const dv = divOf(ME), sh = shiftOf(ME);
+  modal(`
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${avatar(ME, true)}
+      <div><h2 style="margin:0">${esc(ME.nama)}</h2>
+      <div class="sub">@${esc(ME.username)} · ${ROLE_LABEL[ME.role]} · ${esc(dv?.nama || 'Tanpa divisi')} · Shift ${esc(sh?.nama || '-')}</div></div></div>
+    <label>Nama</label><input id="pfNama" value="${esc(ME.nama)}">
+    <label>No. HP</label><input id="pfTelp" inputmode="tel" value="${esc(ME.telp || '')}">
+    <label>Password lama (isi kalau mau ganti password)</label><input id="pfOld" type="password">
+    <label>Password baru</label><input id="pfNew" type="password" placeholder="minimal 6 karakter">
+    <div class="row" style="margin-top:16px">
+      <button class="btn ghost" onclick="closeModal()">Tutup</button>
+      <button class="btn" onclick="simpanProfil()">Simpan</button>
+    </div>`);
+}
+async function simpanProfil(){
+  const nama = $('#pfNama').value.trim(); if (!nama) return toast('Nama wajib diisi');
+  const oldP = $('#pfOld').value, newP = $('#pfNew').value;
+  if ((oldP || newP) && newP.length < 6) return toast('Password baru minimal 6 karakter');
+  const u = await DB.profil({ nama, telp: $('#pfTelp').value.trim(),
+    passLama: newP ? await hash(oldP) : '', passBaru: newP ? await hash(newP) : '' });
+  const i = D.users.findIndex(x => x.id === u.id); if (i >= 0) D.users[i] = u;
+  closeModal(); toast('Profil disimpan'); render();
+}
+
+/* ---------- penanganan error & muat ulang otomatis ---------- */
+window.addEventListener('unhandledrejection', e => {
+  const m = e.reason && e.reason.message;
+  if (m && m !== 'Sesi berakhir') toast(m);
+});
+function bolehSegarkan(batas){
+  return ONLINE && S.session && D && !$('#mdl') && document.visibilityState === 'visible'
+    && Date.now() - (S.dimuat || 0) > batas
+    && (S.page === 'dashboard' || (S.page === 'absensi' && S.sub.absensi !== 'cuti'));
+}
+setInterval(() => { if (bolehSegarkan(45000) && S.page === 'dashboard') render(true); }, 15000);
+document.addEventListener('visibilitychange', () => { if (bolehSegarkan(20000)) render(true); });
