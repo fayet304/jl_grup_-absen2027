@@ -9,9 +9,9 @@ daftarMenu({
 });
 
 function pageKaryawan(){
-  const t = tabs('karyawan', [['akun', 'Akun'], ['divisi', 'Divisi'], ['role', 'Role'], ['shift', 'Shift'], ['izin', 'Izin'], ['ip', 'IP & Lokasi']]);
+  const t = tabs('karyawan', [['akun', 'Akun'], ['divisi', 'Divisi'], ['role', 'Role'], ['shift', 'Shift'], ['izin', 'Izin'], ['line', 'LINE'], ['ip', 'IP & Lokasi']]);
   $('#main').innerHTML = t.html + '<div id="sub"></div>';
-  ({ akun: kAkun, divisi: kDivisi, role: kRole, shift: kShift, izin: kIzin, ip: kIP })[t.cur]();
+  ({ akun: kAkun, divisi: kDivisi, role: kRole, shift: kShift, izin: kIzin, line: kLine, ip: kIP })[t.cur]();
 }
 
 /* ---- akun ---- */
@@ -224,6 +224,76 @@ async function simpanIzin(id){
 async function hapusIzin(id){ if (!confirm('Hapus jenis izin ini? Riwayatnya tetap tersimpan.')) return; await hapus('izinTypes', id); render(); }
 
 /* ---- IP & lokasi & umum ---- */
+/* ---- LINE: kontak bantuan di halaman login + notifikasi ke grup ---- */
+let LINE_INFO = null;
+async function kLine(){
+  const s = D.settings;
+  $('#sub').innerHTML = `
+    <div class="card"><h2>Kontak bantuan di halaman login</h2>
+      <p class="muted">Tombol hijau "Lupa username / password? Hubungi kami" muncul di halaman login dan membuka link ini (misalnya link undangan grup LINE atau akun LINE admin).</p>
+      <label>Link LINE</label>
+      <input id="lnKontak" value="${esc(s.lineKontak || '')}" placeholder="https://line.me/R/ti/g/..." inputmode="url" autocapitalize="none" spellcheck="false">
+      <button class="btn" style="margin-top:12px" onclick="simpanKontakLine()">Simpan link</button>
+    </div>
+    <div class="card" id="lnNotif"><h2>Notifikasi ke grup LINE</h2><div class="muted">${ONLINE ? 'Memuat…' : 'Hanya bisa dipakai setelah tersambung ke database online.'}</div></div>`;
+  if (!ONLINE) return;
+  try { LINE_INFO = await DB.line('lineInfo'); } catch (e) { $('#lnNotif').innerHTML = `<h2>Notifikasi ke grup LINE</h2><div class="note">${esc(e.message)}${/Aksi tidak dikenal/.test(e.message) ? ' — pasang Code.gs terbaru di Apps Script dulu.' : ''}</div>`; return; }
+  tampilLine();
+}
+function tampilLine(){
+  const L = LINE_INFO;
+  const status = !L.adaToken ? badge('Belum ada token', 'b-warn') : !L.grup ? badge('Grup belum terhubung', 'b-warn') : L.aktif ? badge('Aktif', 'b-ok') : badge('Nonaktif');
+  $('#lnNotif').innerHTML = `
+    <h2>Notifikasi ke grup LINE ${status}</h2>
+    <p class="muted">Pesan otomatis dikirim ke grup saat ada karyawan absen <b>terlambat</b> atau <b>pulang cepat</b>.</p>
+    <div class="note" style="margin-top:10px">LINE menghitung kuota per anggota grup: 1 notifikasi ke grup berisi 20 orang = 20 pesan. Kuota gratis per bulan terbatas, jadi sebaiknya pakai grup kecil khusus atasan.</div>
+    <label>Channel access token (dari LINE Developers)</label>
+    <input id="lnToken" type="password" placeholder="${L.adaToken ? '•••••••• (sudah tersimpan — isi hanya kalau mau ganti)' : 'tempel token di sini'}" autocomplete="off">
+    <label class="check"><input type="checkbox" id="lnAktif" ${L.aktif ? 'checked' : ''}> Kirim notifikasi</label>
+    <label class="check"><input type="checkbox" id="lnTelat" ${L.telat ? 'checked' : ''}> Saat absen terlambat</label>
+    <label class="check"><input type="checkbox" id="lnCepat" ${L.cepat ? 'checked' : ''}> Saat pulang cepat</label>
+    <button class="btn" style="margin-top:14px" onclick="simpanLine()">Simpan</button>
+
+    <h2 style="margin-top:22px">Grup tujuan ${L.grup ? badge('Terhubung ' + L.grup, 'b-ok') : ''}</h2>
+    ${L.menunggu ? `<div class="note">Menunggu grup… Dalam 15 menit: masukkan bot LINE ke grup, atau ketik <b>/daftar</b> di grup yang sudah ada botnya.
+      <button class="btn ghost sm" style="margin-top:8px" onclick="aksiLine('lineInfo')">⟳ Cek status</button></div>` : ''}
+    <div class="row">
+      <button class="btn ghost" onclick="aksiLine('lineTangkap')" ${L.adaToken ? '' : 'disabled'}>${L.grup ? 'Ganti grup' : 'Hubungkan grup'}</button>
+      <button class="btn ghost" onclick="aksiLine('lineTes')" ${L.grup && L.adaToken ? '' : 'disabled'}>Kirim pesan tes</button>
+    </div>
+    ${L.grup ? `<button class="btn ghost danger-t" style="margin-top:10px" onclick="aksiLine('lineLepas')">Putuskan grup</button>` : ''}
+    ${L.galat ? `<div class="note" style="margin-top:12px">Pengiriman terakhir gagal (${esc(L.galatWaktu ? new Date(L.galatWaktu).toLocaleString('id-ID') : '')}): ${esc(L.galat)}</div>` : ''}
+
+    <h2 style="margin-top:22px">Cara menyiapkan (sekali saja)</h2>
+    <ol class="muted" style="padding-left:18px;line-height:1.7">
+      <li>Buat akun LINE Official (gratis) di <b>manager.line.biz</b>, lalu aktifkan <b>Messaging API</b> di pengaturannya.</li>
+      <li>Di <b>developers.line.biz</b> → channel Messaging API: buat <b>Channel access token (long-lived)</b>, tempel di kolom token di atas, lalu Simpan.</li>
+      <li>Di channel yang sama, isi <b>Webhook URL</b> dengan link ini dan aktifkan <b>Use webhook</b>:<br>
+        <input readonly value="${esc(API_URL)}" onclick="this.select()" style="margin-top:6px;font-size:12.5px"></li>
+      <li>Aktifkan <b>Allow bot to join group chats</b> (di LINE Official Account Manager → Settings).</li>
+      <li>Tekan <b>Hubungkan grup</b>, lalu masukkan bot ke grup LINE tujuan (atau ketik <b>/daftar</b> di grup itu).</li>
+      <li>Tekan <b>Kirim pesan tes</b> untuk memastikan.</li>
+    </ol>`;
+}
+async function simpanKontakLine(){
+  const v = $('#lnKontak').value.trim();
+  if (v && !/^(https?:\/\/)?(line\.me|lin\.ee|liff\.line\.me)\//i.test(v) && !confirm('Link ini bukan link LINE. Tetap simpan?')) return;
+  await simpanSetting(Object.assign({}, D.settings, { lineKontak: v }));
+  toast(v ? 'Link LINE disimpan — muncul di halaman login' : 'Tombol LINE di halaman login dihapus');
+}
+async function simpanLine(){
+  const d = { token: $('#lnToken').value.trim(), aktif: $('#lnAktif').checked, telat: $('#lnTelat').checked, cepat: $('#lnCepat').checked };
+  if (d.aktif && !d.token && !LINE_INFO.adaToken) return toast('Isi token LINE dulu');
+  LINE_INFO = await DB.line('lineSave', d); toast('Pengaturan LINE disimpan'); tampilLine();
+}
+async function aksiLine(aksi){
+  if (aksi === 'lineLepas' && !confirm('Putuskan grup? Notifikasi tidak dikirim sampai grup dihubungkan lagi.')) return;
+  const hasil = await DB.line(aksi);
+  if (aksi === 'lineTes') { toast('Pesan tes terkirim — cek grup LINE'); LINE_INFO = await DB.line('lineInfo'); }
+  else LINE_INFO = hasil;
+  tampilLine();
+}
+
 function kIP(){
   const s = D.settings;
   $('#sub').innerHTML = `

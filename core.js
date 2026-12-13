@@ -52,7 +52,8 @@ const ONLINE = typeof API_URL !== 'undefined' && /^https?:\/\//.test(String(API_
 const DB_LOKAL = {
   async info(){
     const adm = LS.get(P + 'users', []).find(u => u.username === 'admin');
-    return { namaUsaha: Object.assign({}, DEF_SETTINGS, LS.get(P + 'settings', {})).namaUsaha, passAwal: !!adm && adm.pass === await hash('admin123') };
+    const set = Object.assign({}, DEF_SETTINGS, LS.get(P + 'settings', {}));
+    return { namaUsaha: set.namaUsaha, lineKontak: set.lineKontak || '', passAwal: !!adm && adm.pass === await hash('admin123') };
   },
   async login(username, pass){
     const u = LS.get(P + 'users', []).find(x => x.username === username);
@@ -85,6 +86,7 @@ const DB_LOKAL = {
     u.nama = d.nama; u.telp = d.telp; LS.set(P + 'users', a);
     return u;
   },
+  async line(){ throw new Error('Notifikasi LINE hanya bisa dipakai setelah tersambung ke database online'); },
   async resetAll(){ try{ Object.keys(localStorage).filter(k => k.startsWith(P)).forEach(k => localStorage.removeItem(k)); }catch(e){} }
 };
 function buangFotoLama(a){
@@ -137,6 +139,7 @@ const DB_ONLINE = {
   saveSettings: s           => api('saveSettings', { data: s }),
   saveRoles:    r           => api('saveRoles', { data: r }),
   profil:       d           => api('profil', { data: d }),
+  line:         (aksi, d)   => api(aksi, { data: d || {} }),          // lineInfo, lineSave, lineTangkap, lineLepas, lineTes
   async resetAll(){ throw new Error('Mode online: data dihapus langsung dari Google Sheets'); }
 };
 const DB = ONLINE ? DB_ONLINE : DB_LOKAL;
@@ -467,9 +470,18 @@ async function renderLogin(){
           <button type="button" onclick="togglePw('lgP',this)">Lihat</button></div>
         <button class="btn" id="lgBtn" style="margin-top:18px">Masuk</button>
       </form>
+      ${info.lineKontak ? `<button type="button" class="btn line-btn" onclick="bukaLuar('${esc(info.lineKontak)}')">
+          <span class="line-ic">LINE</span> Lupa username / password? Hubungi kami</button>` : ''}
       ${err ? `<div class="note" style="margin:16px 0 0">${esc(err)}</div>` : ''}
       ${ONLINE ? '' : `<p class="muted" style="margin-top:14px;text-align:center">Mode coba (belum tersambung database)</p>`}
     </div></div>`;
+}
+// buka link luar (LINE, dll.) — di aplikasi Android diteruskan ke aplikasinya
+function bukaLuar(url){
+  url = String(url || '').trim(); if (!url) return;
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  const w = window.open(url, '_blank');
+  if (w) { try { w.opener = null; } catch (e) {} } else location.href = url;
 }
 async function doLogin(e){
   e.preventDefault();
