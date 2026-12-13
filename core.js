@@ -485,20 +485,29 @@ async function renderLogin(){
 }
 /* ---------- lapor ke grup LINE (dikirim oleh akun LINE karyawan sendiri) ---------- */
 const pakaiLapor = () => D && D.settings.laporLine !== false;
+const laporSemua = () => D && D.settings.laporSemua !== false;      // bawaan: semua absen dilaporkan
+const bermasalah = (r, jenis) => jenis === 'masuk' ? !!r.masuk.terlambat : Number(r.pulang.cepat) > 0;
 function perluLapor(r, jenis){
   if (!pakaiLapor() || !r || !r[jenis]) return false;
-  return jenis === 'masuk' ? !!r.masuk.terlambat : Number(r.pulang.cepat) > 0;
+  return laporSemua() || bermasalah(r, jenis);
+}
+// judul popup / pengingat sesuai status absen
+function judulLapor(r, jenis){
+  if (jenis === 'masuk') return r.masuk.terlambat ? 'Kamu absen terlambat' : 'Absen masuk tepat waktu';
+  return Number(r.pulang.cepat) > 0 ? 'Kamu pulang lebih cepat' : 'Absen pulang tercatat';
 }
 function teksLapor(r, jenis){
   const u = D.users.find(x => x.id === r.userId) || ME || {};
   const dv = divOf(u), sh = D.shifts.find(x => x.id === r.shiftId);
   const baris = [
-    jenis === 'masuk' ? '⚠️ ABSEN TERLAMBAT' : '⏰ PULANG CEPAT',
+    jenis === 'masuk' ? (r.masuk.terlambat ? '⚠️ ABSEN TERLAMBAT' : '✅ ABSEN MASUK')
+                      : (Number(r.pulang.cepat) > 0 ? '⏰ PULANG CEPAT' : '🏁 ABSEN PULANG'),
     'Nama: ' + (r.nama || u.nama) + (dv ? ' (' + dv.nama + ')' : ''),
     'Shift: ' + (sh ? sh.nama + ' ' + sh.masuk + '–' + sh.pulang : (r.shiftNama || '-')),
     'Tanggal: ' + fmtTgl(r.tanggal),
-    jenis === 'masuk' ? 'Masuk: ' + r.masuk.jam + ' (terlambat ' + (r.masuk.telat || 0) + ' menit)'
-                      : 'Pulang: ' + r.pulang.jam + ' (' + r.pulang.cepat + ' menit sebelum jam pulang)',
+    jenis === 'masuk'
+      ? 'Masuk: ' + r.masuk.jam + (r.masuk.terlambat ? ' (terlambat ' + (r.masuk.telat || 0) + ' menit)' : ' (tepat waktu)')
+      : 'Pulang: ' + r.pulang.jam + (Number(r.pulang.cepat) > 0 ? ' (' + r.pulang.cepat + ' menit sebelum jam pulang)' : ' (sesuai jadwal)'),
     '— dikirim dari aplikasi absensi ' + D.settings.namaUsaha
   ];
   return baris.join('\n');
@@ -515,7 +524,7 @@ function tawarLapor(id, jenis){
   document.querySelectorAll('.toast').forEach(t => t.remove());     // jangan menutupi tombol
   modal(`
     <p style="color:var(--ok);font-weight:600;margin-bottom:6px">✓ Absen ${jenis === 'masuk' ? 'hadir' : 'pulang'} tercatat jam ${esc(r[jenis].jam)}</p>
-    <h2>${jenis === 'masuk' ? 'Kamu absen terlambat' : 'Kamu pulang lebih cepat'}</h2>
+    <h2>${judulLapor(r, jenis)}</h2>
     <p class="muted">Laporkan ke grup LINE kantor. Pesan di bawah sudah terisi otomatis — tinggal pilih grup lalu tekan Kirim di LINE.</p>
     <pre class="pratinjau">${esc(teksLapor(r, jenis))}</pre>
     <button class="btn line-btn" onclick="laporkan('${id}','${jenis}')"><span class="line-ic">LINE</span> Laporkan ke grup LINE</button>

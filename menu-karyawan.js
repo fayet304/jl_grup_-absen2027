@@ -236,8 +236,13 @@ async function kLine(){
       <button class="btn" style="margin-top:12px" onclick="simpanKontakLine()">Simpan link</button>
     </div>
     <div class="card"><h2>Karyawan melapor ke grup LINE ${s.laporLine !== false ? badge('Aktif', 'b-ok') : badge('Nonaktif')}</h2>
-      <p class="muted">Saat karyawan absen <b>terlambat</b> atau <b>pulang cepat</b>, muncul tombol "Laporkan ke grup LINE". LINE di HP karyawan terbuka dengan pesan yang sudah terisi; karyawan memilih grup kantor lalu menekan Kirim. Gratis, tanpa bot. Dashboard menampilkan siapa yang sudah / belum melapor.</p>
+      <p class="muted">Setelah karyawan absen, muncul tombol "Laporkan ke grup LINE". LINE di HP karyawan terbuka dengan pesan yang sudah terisi; karyawan memilih grup kantor lalu menekan Kirim. Gratis, tanpa bot. Dashboard menampilkan siapa yang sudah / belum melapor.</p>
       <label class="check"><input type="checkbox" id="lpAktif" ${s.laporLine !== false ? 'checked' : ''}> Minta karyawan melapor ke grup LINE</label>
+      <label>Absen yang dilaporkan</label>
+      <select id="lpSemua">
+        <option value="semua" ${s.laporSemua !== false ? 'selected' : ''}>Semua absen masuk & pulang (termasuk tepat waktu)</option>
+        <option value="masalah" ${s.laporSemua === false ? 'selected' : ''}>Hanya terlambat & pulang cepat</option>
+      </select>
       <label>Link undangan grup laporan (opsional — untuk karyawan yang belum masuk grup)</label>
       <input id="lpGrup" value="${esc(s.lineGrupLapor || '')}" placeholder="https://line.me/R/ti/g/..." inputmode="url" autocapitalize="none" spellcheck="false">
       <button class="btn" style="margin-top:12px" onclick="simpanLapor()">Simpan</button>
@@ -291,7 +296,7 @@ async function simpanKontakLine(){
 async function simpanLapor(){
   const grup = $('#lpGrup').value.trim();
   if (grup && !/^(https?:\/\/)?(line\.me|lin\.ee)\//i.test(grup) && !confirm('Link ini bukan link LINE. Tetap simpan?')) return;
-  await simpanSetting(Object.assign({}, D.settings, { laporLine: $('#lpAktif').checked, lineGrupLapor: grup }));
+  await simpanSetting(Object.assign({}, D.settings, { laporLine: $('#lpAktif').checked, laporSemua: $('#lpSemua').value === 'semua', lineGrupLapor: grup }));
   toast('Pengaturan laporan LINE disimpan'); render();
 }
 async function simpanLine(){

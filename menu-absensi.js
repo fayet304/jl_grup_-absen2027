@@ -31,7 +31,7 @@ function absHadir(){
         <div><span>Pulang</span><b>${rec?.pulang ? rec.pulang.jam : '--:--'}</b>${rec?.pulang ? badge(rec.pulang.status, rec.pulang.cepat ? 'b-warn' : 'b-ok') : ''}</div>
       </div>
       ${rec ? ['masuk', 'pulang'].filter(j => perluLapor(rec, j) && !rec[j].lapor).map(j => `
-        <div class="note" style="margin:0 0 12px">${j === 'masuk' ? 'Kamu absen terlambat' : 'Kamu pulang lebih cepat'} dan belum melapor ke grup LINE.
+        <div class="note" style="margin:0 0 12px">Absen ${j === 'masuk' ? 'masuk' : 'pulang'} kamu (${esc(rec[j].status)}) belum dilaporkan ke grup LINE.
           <button class="btn line-btn" style="margin-top:8px" onclick="tawarLapor('${rec.id}','${j}')"><span class="line-ic">LINE</span> Laporkan ke grup</button></div>`).join('') : ''}
       ${done ? `<button class="btn" disabled>Absen hari ini selesai ✓</button>`
         : open ? `<button class="btn" onclick="bukaAbsen('pulang')">Absen Pulang</button>`
