@@ -53,13 +53,30 @@ const DB_LOKAL = {
   async info(){
     const adm = LS.get(P + 'users', []).find(u => u.username === 'admin');
     const set = Object.assign({}, DEF_SETTINGS, LS.get(P + 'settings', {}));
-    return { namaUsaha: set.namaUsaha, lineKontak: set.lineKontak || '', passAwal: !!adm && adm.pass === await hash('admin123') };
+    const dft = LS.get(P + 'daftar', {});
+    return { namaUsaha: set.namaUsaha, lineKontak: set.lineKontak || '', bukaDaftar: !!(dft.aktif && dft.kode), passAwal: !!adm && adm.pass === await hash('admin123') };
   },
   async login(username, pass){
     const u = LS.get(P + 'users', []).find(x => x.username === username);
     if (!u || u.pass !== pass) throw new Error('Username atau password salah');
+    if (u.menunggu) throw new Error('Akun kamu masih menunggu persetujuan atasan');
     if (u.aktif === false) throw new Error('Akun ini dinonaktifkan');
     return { token: 'lokal', userId: u.id };
+  },
+  async daftarGet(){ return LS.get(P + 'daftar', {}); },
+  async daftarSave(d){
+    const kode = String(d.kode || '').trim().toUpperCase();
+    if (d.aktif && kode.length < 6) throw new Error('Kode pendaftaran minimal 6 karakter');
+    const v = { kode, aktif: !!d.aktif }; LS.set(P + 'daftar', v); return v;
+  },
+  async daftar(d){
+    const cfg = LS.get(P + 'daftar', {}), a = LS.get(P + 'users', []);
+    if (!cfg.aktif || !cfg.kode) throw new Error('Pendaftaran sedang ditutup. Hubungi atasan.');
+    if (String(d.kode || '').trim().toUpperCase() !== cfg.kode) throw new Error('Kode pendaftaran salah');
+    if (a.some(u => u.username === d.username)) throw new Error('Username sudah dipakai, pilih yang lain');
+    a.push({ id: uid(), nama: d.nama, username: d.username, pass: d.pass, telp: d.telp, role: 'staff', divisiId: '', shiftId: '',
+      ipList: [], wajibAbsen: true, aktif: false, menunggu: true, daftarSendiri: true, dibuat: new Date().toISOString() });
+    LS.set(P + 'users', a); return { nama: d.nama, username: d.username };
   },
   async logout(){},
   async all(){
@@ -146,7 +163,10 @@ const DB_ONLINE = {
   saveRoles:    r           => api('saveRoles', { data: r }),
   profil:       d           => api('profil', { data: d }),
   line:         (aksi, d)   => api(aksi, { data: d || {} }),
-  lapor:        (id, jenis) => api('lapor', { id, jenis }),          // lineInfo, lineSave, lineTangkap, lineLepas, lineTes
+  lapor:        (id, jenis) => api('lapor', { id, jenis }),
+  daftar:       d           => api('daftar', { data: d }),
+  daftarGet:    ()          => api('daftarGet'),
+  daftarSave:   d           => api('daftarSave', { data: d }),          // lineInfo, lineSave, lineTangkap, lineLepas, lineTes
   async resetAll(){ throw new Error('Mode online: data dihapus langsung dari Google Sheets'); }
 };
 const DB = ONLINE ? DB_ONLINE : DB_LOKAL;
@@ -464,6 +484,9 @@ async function renderLogin(){
   try { info = await DB.info(); } catch (e) { err = e.message; }
   if (S.session) return render(true);           // sudah login saat menunggu
   document.title = info.namaUsaha;
+  S.infoLogin = info;
+  if (S.layarLogin === 'daftar' && info.bukaDaftar) return renderDaftar();
+  S.layarLogin = 'login';
   $('#app').innerHTML = `
     <div class="login"><div class="login-box">
       <div class="logo">${logoBrand()}</div>
@@ -477,12 +500,63 @@ async function renderLogin(){
           <button type="button" onclick="togglePw('lgP',this)">Lihat</button></div>
         <button class="btn" id="lgBtn" style="margin-top:18px">Masuk</button>
       </form>
+      ${info.bukaDaftar ? `<p class="muted" style="text-align:center;margin-top:16px">Belum punya akun?
+          <a href="#" onclick="S.layarLogin='daftar';renderDaftar();return false" style="font-weight:600">Daftar di sini</a></p>` : ''}
       ${info.lineKontak ? `<button type="button" class="btn line-btn" onclick="bukaLuar('${esc(info.lineKontak)}')">
           <span class="line-ic">LINE</span> Lupa username / password? Hubungi kami</button>` : ''}
       ${err ? `<div class="note" style="margin:16px 0 0">${esc(err)}</div>` : ''}
       ${ONLINE ? '' : `<p class="muted" style="margin-top:14px;text-align:center">Mode coba (belum tersambung database)</p>`}
     </div></div>`;
 }
+/* =================== DAFTAR AKUN (oleh karyawan sendiri) =================== */
+function renderDaftar(){
+  const info = S.infoLogin || { namaUsaha: 'JL GRUP' };
+  $('#app').innerHTML = `
+    <div class="login"><div class="login-box">
+      <div class="logo">${logoBrand()}</div>
+      <h1>Daftar akun</h1>
+      <p class="muted">${esc(info.namaUsaha)} · isi data kamu, lalu masukkan kode pendaftaran dari atasan.</p>
+      <form onsubmit="kirimDaftar(event)">
+        <label>Nama lengkap</label><input id="dfNama" autocomplete="name" required maxlength="60">
+        <label>Username (untuk login)</label>
+        <input id="dfUser" autocapitalize="none" spellcheck="false" required placeholder="huruf kecil/angka, mis. budi.s" maxlength="20">
+        <label>No. HP</label><input id="dfTelp" inputmode="tel" autocomplete="tel" maxlength="20">
+        <label>Password</label>
+        <div class="pw"><input id="dfPass" type="password" autocomplete="new-password" required placeholder="minimal 6 karakter">
+          <button type="button" onclick="togglePw('dfPass',this)">Lihat</button></div>
+        <label>Ulangi password</label><input id="dfPass2" type="password" autocomplete="new-password" required>
+        <label>Kode pendaftaran</label>
+        <input id="dfKode" autocapitalize="characters" spellcheck="false" required placeholder="dari atasan" style="text-transform:uppercase;letter-spacing:2px">
+        <button class="btn" id="dfBtn" style="margin-top:18px">Daftar</button>
+      </form>
+      <button class="btn ghost" style="margin-top:10px" onclick="S.layarLogin='login';renderLogin()">← Kembali ke login</button>
+    </div></div>`;
+}
+async function kirimDaftar(e){
+  e.preventDefault();
+  const nama = $('#dfNama').value.trim(), username = $('#dfUser').value.trim().toLowerCase();
+  const p1 = $('#dfPass').value, p2 = $('#dfPass2').value, btn = $('#dfBtn');
+  if (nama.length < 2) return toast('Isi nama lengkap');
+  if (!/^[a-z0-9._]{3,20}$/.test(username)) return toast('Username 3–20 huruf kecil/angka, tanpa spasi');
+  if (p1.length < 6) return toast('Password minimal 6 karakter');
+  if (p1 !== p2) return toast('Ulangi password tidak sama');
+  btn.disabled = true; btn.textContent = 'Mendaftarkan…';
+  try {
+    const r = await DB.daftar({ nama, username, telp: $('#dfTelp').value.trim(), pass: await hash(p1), kode: $('#dfKode').value });
+    $('#app').innerHTML = `
+      <div class="login"><div class="login-box" style="text-align:center">
+        <div style="font-size:46px">✅</div>
+        <h1 style="margin:8px 0">Pendaftaran terkirim</h1>
+        <p class="muted">Terima kasih, <b>${esc(r.nama)}</b>. Akun <b>@${esc(r.username)}</b> sudah tercatat dan sedang <b>menunggu persetujuan atasan</b> (role, divisi & shift diatur oleh atasan).</p>
+        <p class="muted" style="margin-top:10px">Kamu bisa login setelah disetujui.</p>
+        <button class="btn" style="margin-top:18px" onclick="S.layarLogin='login';renderLogin()">Ke halaman login</button>
+      </div></div>`;
+  } catch (err) {
+    btn.disabled = false; btn.textContent = 'Daftar';
+    toast(err.message);
+  }
+}
+
 /* ---------- lapor ke grup LINE (dikirim oleh akun LINE karyawan sendiri) ---------- */
 const pakaiLapor = () => D && D.settings.laporLine !== false;
 const laporSemua = () => D && D.settings.laporSemua !== false;      // bawaan: semua absen dilaporkan

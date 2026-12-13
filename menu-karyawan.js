@@ -16,17 +16,62 @@ function pageKaryawan(){
 
 /* ---- akun ---- */
 function kAkun(){
+  const tunggu = D.users.filter(u => u.menunggu).sort((a, b) => (a.dibuat || '') < (b.dibuat || '') ? -1 : 1);
   $('#sub').innerHTML = `
+    <div class="card" id="kartuDaftar"><h2>Pendaftaran akun oleh karyawan</h2><div class="muted">Memuat…</div></div>
+    ${tunggu.length ? `<div class="card"><h2>Menunggu persetujuan ${badge(tunggu.length, 'b-warn')}</h2><div class="list">
+      ${tunggu.map(u => `<div class="item">${avatar(u, true)}
+        <div class="grow"><div class="name">${esc(u.nama)}</div>
+          <div class="sub">@${esc(u.username)}${u.telp ? ' · ' + esc(u.telp) : ''}${u.dibuat ? ' · daftar ' + fmtTglPendek(ymd(new Date(u.dibuat))) : ''}</div></div>
+        <div class="acts"><button class="btn ghost sm danger-t" onclick="tolakDaftar('${u.id}')">Tolak</button>
+          <button class="btn sm" onclick="formAkun('${u.id}')">Atur & setujui</button></div>
+      </div>`).join('')}</div></div>` : ''}
     <div class="row" style="margin-bottom:14px">
       <input placeholder="Cari nama atau username…" value="${esc(S.q)}" oninput="S.q=this.value;listAkun()">
       <button class="btn" style="flex:none;width:auto" onclick="formAkun()">+ Tambah akun</button>
     </div>
     <div class="card"><div class="list" id="listAkun"></div></div>`;
   listAkun();
+  muatKodeDaftar();
+}
+/* ---- kode pendaftaran ---- */
+async function muatKodeDaftar(){
+  let c = {};
+  try { c = await DB.daftarGet() || {}; }
+  catch (e) { $('#kartuDaftar').innerHTML = `<h2>Pendaftaran akun oleh karyawan</h2><div class="note">${esc(e.message)}${/Aksi tidak dikenal/.test(e.message) ? ' — pasang Code.gs terbaru di Apps Script dulu.' : ''}</div>`; return; }
+  if (!$('#kartuDaftar')) return;
+  $('#kartuDaftar').innerHTML = `
+    <h2>Pendaftaran akun oleh karyawan ${c.aktif && c.kode ? badge('Dibuka', 'b-ok') : badge('Ditutup')}</h2>
+    <p class="muted">Kalau dibuka, halaman login menampilkan "Belum punya akun? Daftar di sini". Karyawan mengisi datanya sendiri + kode ini; akunnya masuk ke daftar <b>Menunggu persetujuan</b> sampai kamu mengatur role, divisi & shift lalu menyetujuinya.</p>
+    <label>Kode pendaftaran (minimal 6 karakter)</label>
+    <div class="row">
+      <input id="kdKode" value="${esc(c.kode || '')}" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase;letter-spacing:2px">
+      <button class="btn ghost" style="flex:none;width:auto" onclick="$('#kdKode').value=kodeAcak()">Acak</button>
+    </div>
+    <label class="check"><input type="checkbox" id="kdAktif" ${c.aktif ? 'checked' : ''}> Buka pendaftaran</label>
+    <button class="btn" style="margin-top:12px" onclick="simpanKodeDaftar()">Simpan</button>
+    <p class="muted" style="margin-top:10px">Bagikan kode hanya ke karyawan baru. Ganti kodenya kalau sudah tersebar, atau tutup pendaftaran kalau tidak sedang menerima karyawan.</p>`;
+}
+function kodeAcak(){
+  const h = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';           // tanpa huruf/angka yang mirip (O/0, I/1)
+  const b = new Uint32Array(8); crypto.getRandomValues(b);
+  return [...b].map(x => h[x % h.length]).join('');
+}
+async function simpanKodeDaftar(){
+  const kode = $('#kdKode').value.trim().toUpperCase(), aktif = $('#kdAktif').checked;
+  if (aktif && kode.length < 6) return toast('Kode minimal 6 karakter');
+  await DB.daftarSave({ kode, aktif });
+  toast(aktif ? 'Pendaftaran dibuka dengan kode ' + kode : 'Pendaftaran ditutup');
+  muatKodeDaftar();
+}
+async function tolakDaftar(id){
+  const u = D.users.find(x => x.id === id);
+  if (!confirm(`Tolak & hapus pendaftaran ${u ? u.nama : ''}?`)) return;
+  await hapus('users', id); toast('Pendaftaran ditolak'); render();
 }
 function listAkun(){
   const q = S.q.toLowerCase();
-  const list = D.users.filter(u => !q || u.nama.toLowerCase().includes(q) || u.username.includes(q))
+  const list = D.users.filter(u => !u.menunggu && (!q || u.nama.toLowerCase().includes(q) || u.username.includes(q)))
     .sort((a, b) => a.nama.localeCompare(b.nama));
   $('#listAkun').innerHTML = list.length ? list.map(u => `<div class="item">${avatar(u, true)}
     <div class="grow"><div class="name">${esc(u.nama)} ${u.aktif === false ? badge('Nonaktif', 'b-bad') : ''}</div>
@@ -39,7 +84,8 @@ function formAkun(id){
   const u = D.users.find(x => x.id === id) || { nama: '', username: '', telp: '', role: 'staff', divisiId: D.divisi[0]?.id || '', shiftId: D.shifts[0]?.id || '', ipList: [], wajibAbsen: true, aktif: true };
   const opt = (arr, cur) => `<option value="">— Tidak ada —</option>` + arr.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.nama)}</option>`).join('');
   modal(`
-    <h2>${id ? 'Ubah akun' : 'Tambah akun'}</h2>
+    <h2>${u.menunggu ? 'Atur & setujui pendaftaran' : id ? 'Ubah akun' : 'Tambah akun'}</h2>
+    ${u.menunggu ? `<div class="note">Didaftarkan sendiri oleh karyawan. Atur role, divisi & shift, pastikan "Akun aktif" tercentang, lalu tekan <b>Setujui</b>.</div>` : ''}
     <label>Nama lengkap</label><input id="aNama" value="${esc(u.nama)}">
     <div class="row">
       <div><label>Username</label><input id="aUser" autocapitalize="none" spellcheck="false" value="${esc(u.username)}"></div>
@@ -54,10 +100,10 @@ function formAkun(id){
     <label>IP yang diizinkan untuk absen (pisahkan dengan koma, kosongkan = ikut pengaturan umum)</label>
     <input id="aIP" value="${esc((u.ipList || []).join(', '))}" placeholder="mis. 103.12.34.56">
     <label class="check"><input type="checkbox" id="aWajib" ${u.wajibAbsen !== false ? 'checked' : ''}> Wajib absen (dihitung di dashboard)</label>
-    <label class="check"><input type="checkbox" id="aAktif" ${u.aktif !== false ? 'checked' : ''}> Akun aktif (bisa login)</label>
+    <label class="check"><input type="checkbox" id="aAktif" ${u.aktif !== false || u.menunggu ? 'checked' : ''}> Akun aktif (bisa login)</label>
     <div class="row" style="margin-top:16px">
       <button class="btn ghost" onclick="closeModal()">Batal</button>
-      <button class="btn" onclick="simpanAkun('${id || ''}')">Simpan</button>
+      <button class="btn" onclick="simpanAkun('${id || ''}')">${u.menunggu ? 'Setujui' : 'Simpan'}</button>
     </div>
     ${id && id !== ME.id ? `<button class="btn ghost danger-t" style="margin-top:10px" onclick="hapusAkun('${id}')">Hapus akun</button>` : ''}`);
 }
@@ -79,7 +125,10 @@ async function simpanAkun(id){
     wajibAbsen: $('#aWajib').checked
   };
   if (pass) u.pass = await hash(pass);
-  await simpan('users', u); closeModal(); toast('Akun disimpan'); render();
+  const disetujui = old && old.menunggu && aktif;
+  if (old && old.menunggu) u.menunggu = !aktif;                  // disetujui = aktif dicentang
+  await simpan('users', u); closeModal();
+  toast(disetujui ? `${nama} disetujui — sekarang bisa login` : 'Akun disimpan'); render();
 }
 async function hapusAkun(id){
   if (!confirm('Hapus akun ini? Riwayat absennya tetap tersimpan.')) return;
