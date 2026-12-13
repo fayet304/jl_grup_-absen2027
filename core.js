@@ -61,6 +61,7 @@ const DB_LOKAL = {
     if (!u || u.pass !== pass) throw new Error('Username atau password salah');
     if (u.menunggu) throw new Error('Akun kamu masih menunggu persetujuan atasan');
     if (u.aktif === false) throw new Error('Akun ini dinonaktifkan');
+    catatLokal('Login', '', u);
     return { token: 'lokal', userId: u.id };
   },
   async daftarGet(){ return LS.get(P + 'daftar', {}); },
@@ -94,7 +95,8 @@ const DB_LOKAL = {
       ipList: [], wajibAbsen: true, aktif: false, menunggu: true, daftarSendiri: true, dibuat: new Date().toISOString() });
     LS.set(P + 'users', a); return { nama: d.nama, username: d.username };
   },
-  async logout(){},
+  async logout(){ catatLokal('Logout', ''); },
+  async logGet(){ return LS.get(P + 'log', []); },
   async all(){
     const o = {}; KOLEKSI.forEach(c => o[c] = LS.get(P + c, []));
     o.settings = LS.get(P + 'settings', {}); o.roles = LS.get(P + 'roles', {});
@@ -104,14 +106,22 @@ const DB_LOKAL = {
     const a = LS.get(P + col, []);
     const i = a.findIndex(x => x.id === obj.id);
     if (col === 'users' && !obj.pass && i >= 0) obj.pass = a[i].pass;     // password kosong = tidak diganti
+    const lama = i >= 0 ? a[i] : null;
     if (i >= 0) a[i] = obj; else a.push(obj);
+    if (col === 'cuti') catatLokal(!lama ? 'Ajukan izin tidak masuk' : lama.status !== obj.status ? (obj.status === 'disetujui' ? 'Setujui izin tidak masuk' : 'Tolak izin tidak masuk') : 'Ubah pengajuan izin', obj.jenis + ' · ' + obj.dari + (obj.catatan ? ' · catatan: ' + obj.catatan : ''));
+    else if (col !== 'absen' && col !== 'breaks') catatLokal((lama ? 'Ubah ' : 'Tambah ') + (NAMA_KOL[col] || col), obj.nama || '');
     if (LS.set(P + col, a)) return obj;
     if (col === 'absen') { buangFotoLama(a); if (LS.set(P + col, a)) return obj; }
     throw new Error('Memori penyimpanan HP penuh');
   },
-  async remove(col, id){ LS.set(P + col, LS.get(P + col, []).filter(x => x.id !== id)); return true; },
-  async saveSettings(s){ LS.set(P + 'settings', s); return s; },
-  async saveRoles(r){ LS.set(P + 'roles', r); return r; },
+  async remove(col, id){
+    const a = LS.get(P + col, []), lama = a.find(x => x.id === id);
+    LS.set(P + col, a.filter(x => x.id !== id));
+    if (lama) catatLokal('Hapus ' + (NAMA_KOL[col] || col), lama.nama || lama.jenis || '');
+    return true;
+  },
+  async saveSettings(s){ LS.set(P + 'settings', s); catatLokal('Ubah pengaturan', ''); return s; },
+  async saveRoles(r){ LS.set(P + 'roles', r); catatLokal('Ubah hak akses role', ''); return r; },
   async profil(d){
     const a = LS.get(P + 'users', []), u = a.find(x => x.id === S.session.userId);
     if (!u) throw new Error('Akun tidak ditemukan');
@@ -128,6 +138,15 @@ const DB_LOKAL = {
   async line(){ throw new Error('Notifikasi LINE hanya bisa dipakai setelah tersambung ke database online'); },
   async resetAll(){ try{ Object.keys(localStorage).filter(k => k.startsWith(P)).forEach(k => localStorage.removeItem(k)); }catch(e){} }
 };
+// Catatan log mode coba (di HP ini saja, 500 terakhir). Mode online dicatat oleh server.
+const NAMA_KOL = { users: 'akun', divisi: 'divisi', shifts: 'shift', izinTypes: 'jenis izin keluar', absen: 'data absen', breaks: 'data izin keluar', cuti: 'pengajuan izin' };
+function catatLokal(aksi, detail, siapa){
+  const u = siapa || ME;
+  if (!u) return;                                                   // data awal mode coba tidak dicatat
+  const a = LS.get(P + 'log', []);
+  a.unshift({ w: new Date().toISOString(), n: u.nama || '-', u: u.username || '', a: aksi, d: detail || '', ip: '' });
+  LS.set(P + 'log', a.slice(0, 500));
+}
 function buangFotoLama(a){
   [...a].sort((x, y) => x.masuk.waktu < y.masuk.waktu ? 1 : -1).slice(40)
     .forEach(r => { if (r.masuk) r.masuk.foto = null; if (r.pulang) r.pulang.foto = null; });
@@ -196,7 +215,8 @@ const DB_ONLINE = {
   resetDaftar:  ()          => api('resetDaftar'),
   resetHapus:   id          => api('resetHapus', { id }),
   daftarGet:    ()          => api('daftarGet'),
-  daftarSave:   d           => api('daftarSave', { data: d }),          // lineInfo, lineSave, lineTangkap, lineLepas, lineTes
+  daftarSave:   d           => api('daftarSave', { data: d }),
+  logGet:       ()          => api('logGet'),          // lineInfo, lineSave, lineTangkap, lineLepas, lineTes
   async resetAll(){ throw new Error('Mode online: data dihapus langsung dari Google Sheets'); }
 };
 const DB = ONLINE ? DB_ONLINE : DB_LOKAL;
@@ -435,7 +455,9 @@ async function render(muatUlang){
   PERM = D.roles[peran(ME)] || {};
   const menus = [...MENUS.filter(m => PERM[m.id]), MENU_KELUAR];
   if (!PERM[S.page]) S.page = menus[0].id;
-  const nav = m => `<button class="nav ${S.page === m.id ? 'on' : ''} ${m.id === 'logout' ? 'out' : ''}" onclick="go('${m.id}')">${m.icon}<span>${m.label}</span></button>`;
+  const nTunggu = (PERM.setujuiIzin && typeof cutiMenunggu === 'function') ? cutiMenunggu().length : 0;
+  const titik = m => m.id === 'absensi' && nTunggu ? `<i class="nav-n">${nTunggu}</i>` : '';
+  const nav = m => `<button class="nav ${S.page === m.id ? 'on' : ''} ${m.id === 'logout' ? 'out' : ''}" onclick="go('${m.id}')">${m.icon}${titik(m)}<span>${m.label}</span></button>`;
   const title = (MENUS.find(m => m.id === S.page) || {}).label || 'Absensi';
   $('#app').innerHTML = `
     <div class="shell">
@@ -458,7 +480,15 @@ async function render(muatUlang){
     </div>`;
   const menu = MENUS.find(m => m.id === S.page);
   if (menu) menu.render(); else $('#main').innerHTML = '<div class="card empty">Belum ada menu yang bisa kamu buka. Hubungi admin.</div>';
+  tengahkanAktif();
   tick(); tickTimer = setInterval(tick, 1000);
+}
+// Tab / menu bawah yang sedang dibuka digeser ke tengah (kalau barisnya lebih lebar dari layar HP)
+function tengahkanAktif(){
+  requestAnimationFrame(() => document.querySelectorAll('.tabs, nav.bottom').forEach(b => {
+    const on = b.querySelector('.on'); if (!on || b.scrollWidth <= b.clientWidth) return;
+    b.scrollLeft = on.offsetLeft - (b.clientWidth - on.clientWidth) / 2;
+  }));
 }
 function renderGagal(msg){
   $('#app').innerHTML = `<div class="login"><div class="login-box" style="text-align:center">

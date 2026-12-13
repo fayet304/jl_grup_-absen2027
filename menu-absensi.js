@@ -9,10 +9,13 @@ daftarMenu({
 });
 
 function pageAbsensi(){
-  const t = tabs('absensi', [['hadir', 'Hadir & Pulang'], ['keluar', 'Izin Keluar'], ['cuti', 'Izin Tidak Masuk']]);
+  const nTunggu = cutiMenunggu().length;
+  const t = tabs('absensi', [['hadir', 'Hadir & Pulang'], ['keluar', 'Izin Keluar'], ['cuti', 'Izin Tidak Masuk'],
+    ...(PERM.setujuiIzin ? [['setuju', 'Persetujuan Izin' + (nTunggu ? ` <span class="tab-n">${nTunggu}</span>` : '')]] : [])]);
   const b = activeBreak(ME.id);
   $('#main').innerHTML = (b && t.cur !== 'keluar' ? bannerIzin(b) : '') + t.html + '<div id="sub"></div>';
-  ({ hadir: absHadir, keluar: absKeluar, cuti: absCuti })[t.cur]();
+  ({ hadir: absHadir, keluar: absKeluar, cuti: absCuti, setuju: PERM.setujuiIzin ? absSetuju : absCuti })[t.cur]();
+  tengahkanAktif();
 }
 function absHadir(){
   const sh = shiftOf(ME), open = openRec(ME.id);
@@ -211,7 +214,8 @@ function absCuti(){
     <div class="card"><h2>Pengajuan saya</h2><div class="list">
       ${mine.length ? mine.map(x => `<div class="item"><div class="grow">
         <div class="name">${esc(x.jenis)} · ${fmtTglPendek(x.dari)}${x.sampai !== x.dari ? ' – ' + fmtTglPendek(x.sampai) : ''}</div>
-        <div class="sub">${esc(x.alasan || '-')}${x.oleh ? ` · oleh ${esc(x.oleh)}` : ''}</div></div>
+        <div class="sub">${esc(x.alasan || '-')}${x.oleh ? ` · ${x.status === 'ditolak' ? 'ditolak' : 'disetujui'} oleh ${esc(x.oleh)}` : ''}</div>
+        ${x.catatan ? `<div class="sub catatan">Catatan atasan: ${esc(x.catatan)}</div>` : ''}</div>
         ${badge(x.status[0].toUpperCase() + x.status.slice(1), stCls[x.status])}
         ${x.status === 'menunggu' ? `<button class="btn ghost sm danger-t" onclick="batalCuti('${x.id}')">Batal</button>` : ''}
       </div>`).join('') : '<div class="empty">Belum ada pengajuan</div>'}
@@ -226,3 +230,65 @@ async function kirimCuti(){
   toast('Pengajuan terkirim, menunggu persetujuan'); render();
 }
 async function batalCuti(id){ if (!confirm('Batalkan pengajuan ini?')) return; await hapus('cuti', id); render(); }
+
+/* ---- persetujuan izin tidak masuk (untuk yang punya hak "Setujui / tolak izin") ---- */
+const lamaHari = (a, z) => Math.round((new Date(z + 'T00:00') - new Date(a + 'T00:00')) / 864e5) + 1;
+// Pengajuan sendiri tidak bisa disetujui sendiri (kecuali Master)
+const bisaPutus = x => PERM.setujuiIzin && (x.userId !== ME.id || peran(ME) === 'master');
+function cutiMenunggu(){ return D.cuti.filter(x => x.status === 'menunggu' && bisaPutus(x)); }
+
+function absSetuju(){
+  const f = S.fCuti || 'menunggu';
+  const semua = D.cuti.slice().sort((a, z) => f === 'menunggu' ? (a.dibuat < z.dibuat ? -1 : 1) : ((a.diputus || a.dibuat) < (z.diputus || z.dibuat) ? 1 : -1));
+  const list = f === 'semua' ? semua : semua.filter(x => x.status === f);
+  const n = k => D.cuti.filter(x => x.status === k).length;
+  const stCls = { menunggu: 'b-info', disetujui: 'b-ok', ditolak: 'b-bad' };
+  const nm = x => D.users.find(u => u.id === x.userId) || { nama: x.namaUser || '?' };
+  $('#sub').innerHTML = `
+    <div class="chips">${[['menunggu', 'Menunggu', n('menunggu')], ['disetujui', 'Disetujui', n('disetujui')], ['ditolak', 'Ditolak', n('ditolak')], ['semua', 'Semua', D.cuti.length]]
+      .map(([k, l, c]) => `<button class="chip ${f === k ? 'on' : ''}" onclick="S.fCuti='${k}';render()">${l} <b>${c}</b></button>`).join('')}</div>
+    <div class="card"><div class="list">
+      ${list.length ? list.map(x => { const u = nm(x), dv = u.divisiId ? divOf(u) : null, hr = lamaHari(x.dari, x.sampai); return `
+        <div class="item cuti-item">
+          ${avatar(u)}
+          <div class="grow">
+            <div class="name">${esc(u.nama)} ${badge(x.jenis, 'b-pur')}</div>
+            <div class="sub">${fmtTglPendek(x.dari)}${x.sampai !== x.dari ? ' – ' + fmtTglPendek(x.sampai) : ''} · ${hr} hari${dv ? ' · ' + esc(dv.nama) : ''}</div>
+            <div class="sub">Alasan: ${esc(x.alasan || '-')}</div>
+            <div class="sub">Diajukan ${x.dibuat ? fmtTglPendek(ymd(new Date(x.dibuat))) + ' ' + jamDari(x.dibuat) : '-'}${x.oleh ? ` · diputus ${esc(x.oleh)}${x.diputus ? ' ' + fmtTglPendek(ymd(new Date(x.diputus))) + ' ' + jamDari(x.diputus) : ''}` : ''}</div>
+            ${x.catatan ? `<div class="sub catatan">Catatan: ${esc(x.catatan)}</div>` : ''}
+          </div>
+          <div class="acts kolom">
+            ${x.status === 'menunggu'
+              ? (bisaPutus(x) ? `<button class="btn sm" onclick="putusCuti('${x.id}','disetujui')">Setujui</button>
+                 <button class="btn ghost sm danger-t" onclick="putusCuti('${x.id}','ditolak')">Tolak</button>` : badge('Menunggu atasan lain'))
+              : badge(x.status[0].toUpperCase() + x.status.slice(1), stCls[x.status])}
+          </div>
+        </div>`; }).join('') : `<div class="empty">${f === 'menunggu' ? 'Tidak ada pengajuan yang menunggu 👍' : 'Belum ada data'}</div>`}
+    </div></div>
+    <p class="muted" style="font-size:12.5px">Data yang tampil: pengajuan ±2 bulan terakhir. Karyawan melihat keputusan & catatanmu di menu Absensi → Izin Tidak Masuk.</p>`;
+}
+
+// Setujui / tolak dengan catatan (catatan wajib saat menolak)
+function putusCuti(id, status){
+  const x = D.cuti.find(c => c.id === id); if (!x) return;
+  const u = D.users.find(v => v.id === x.userId) || { nama: x.namaUser || '?' }, tolak = status === 'ditolak';
+  modal(`<h2 style="margin-bottom:6px">${tolak ? 'Tolak' : 'Setujui'} izin?</h2>
+    <p class="muted" style="margin-bottom:10px"><b>${esc(u.nama)}</b> · ${esc(x.jenis)} · ${fmtTglPendek(x.dari)}${x.sampai !== x.dari ? ' – ' + fmtTglPendek(x.sampai) : ''} (${lamaHari(x.dari, x.sampai)} hari)<br>Alasan: ${esc(x.alasan || '-')}</p>
+    <label>${tolak ? 'Alasan penolakan (wajib)' : 'Catatan untuk karyawan (boleh kosong)'}</label>
+    <textarea id="pcCatatan" maxlength="200" placeholder="${tolak ? 'mis. Jadwal sedang penuh, ajukan tanggal lain' : 'mis. Semoga cepat sembuh'}"></textarea>
+    <div class="row" style="margin-top:14px">
+      <button class="btn ghost" onclick="closeModal()">Batal</button>
+      <button class="btn ${tolak ? 'danger' : ''}" id="pcBtn" onclick="kirimPutusCuti('${x.id}','${status}')">${tolak ? 'Tolak' : 'Setujui'}</button>
+    </div>`);
+}
+async function kirimPutusCuti(id, status){
+  const catatan = $('#pcCatatan').value.trim();
+  if (status === 'ditolak' && !catatan) return toast('Tulis alasan penolakan');
+  const x = D.cuti.find(c => c.id === id); if (!x) return closeModal();
+  const b = $('#pcBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
+  try {
+    await simpan('cuti', Object.assign({}, x, { status, catatan, oleh: ME.nama, diputus: new Date().toISOString() }));
+    closeModal(); toast(status === 'disetujui' ? 'Izin disetujui' : 'Izin ditolak'); render();
+  } catch (e) { b.disabled = false; b.textContent = status === 'disetujui' ? 'Setujui' : 'Tolak'; toast(e.message); }
+}

@@ -6,7 +6,7 @@
 daftarMenu({
   id: 'contoh',            // nama unik, huruf kecil tanpa spasi
   label: 'Contoh',         // tulisan di menu
-  urutan: 37,              // posisi: Dashboard 10, Absensi 20, Karyawan 30, Admin 35, Kasir 40
+  urutan: 37,              // posisi: Dashboard 10, Absensi 20, Karyawan 30, Admin 35, Histori 38, Kasir 40, Catatan Log 45
   // ikon: pakai I.dash / I.absen / I.users / I.kasir, atau buat sendiri dengan sv('...')
   icon: sv('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),
   // siapa yang boleh buka (bisa diubah lagi di Karyawan → Role)

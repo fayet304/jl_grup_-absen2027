@@ -197,3 +197,40 @@
   .line-btn{margin-top:14px;background:linear-gradient(135deg,#06c755,#05a847);box-shadow:0 6px 18px rgba(6,199,85,.3), inset 0 1px 0 rgba(255,255,255,.2);font-size:14px}
   .line-ic{background:#fff;color:#06c755;font-weight:800;font-size:10.5px;padding:2px 6px;border-radius:6px;letter-spacing:.3px}
   .pratinjau{white-space:pre-wrap;font-family:inherit;font-size:13.5px;background:var(--gray-bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}
+
+  /* ---------- chip filter, linimasa histori & log, persetujuan izin ---------- */
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .chip{border:1px solid var(--line);background:var(--glass);color:var(--muted);border-radius:99px;padding:7px 12px;font-size:13px;font-weight:600;cursor:pointer}
+  .chip b{color:var(--ink);font-weight:700;margin-left:2px}
+  .chip.on{background:linear-gradient(135deg,rgba(59,130,246,.55),rgba(34,211,238,.35));color:#fff;border-color:rgba(255,255,255,.2)}
+  .tab-n,.nav-n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;font-style:normal;line-height:1}
+  .nav{position:relative}
+  .nav-n{position:absolute;top:2px;left:calc(50% + 6px)}
+  .side .nav-n{position:static;margin-left:auto;order:3}
+  .h-list{display:flex;flex-direction:column}
+  .h-tgl{font-size:12.5px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.04em;padding:14px 0 6px;border-bottom:1px solid var(--line)}
+  .h-tgl:first-child{padding-top:2px}
+  .h-item{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .h-item .badge{flex:none}
+  .h-jam{flex:none;width:44px;font-variant-numeric:tabular-nums;font-weight:700;font-size:13.5px;color:var(--ink)}
+  .h-jam small{display:block;font-size:10.5px;color:var(--muted);font-weight:500}
+  .h-ikon{flex:none;width:28px;height:28px;border-radius:9px;background:var(--glass-2);display:flex;align-items:center;justify-content:center;font-size:15px}
+  .h-item .name{white-space:normal}
+  .cuti-item{align-items:flex-start}
+  .cuti-item .name{white-space:normal}
+  .acts.kolom{flex-direction:column;align-items:stretch}
+  .sub.catatan{color:#fde68a}
+  .btn.danger{background:linear-gradient(135deg,#dc2626,#b91c1c)}
+  @media (max-width:899px){
+    nav.bottom{overflow-x:auto;scrollbar-width:none}
+    nav.bottom::-webkit-scrollbar{display:none}
+    nav.bottom .nav{min-width:58px}
+    nav.bottom .nav span{white-space:nowrap}
+  }
+  @media (max-width:520px){
+    .h-item{flex-wrap:wrap}
+    .h-item .grow{flex-basis:calc(100% - 100px)}
+    .h-item > .badge,.h-item > .btn{margin-left:54px}
+    .h-item > .btn + .badge{margin-left:0}
+  }
+

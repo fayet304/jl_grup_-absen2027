@@ -21,6 +21,7 @@ function pageDashboard(){
   });
   const keluar = D.breaks.filter(b => !b.selesai && ids.has(b.userId));
   const pending = D.cuti.filter(x => x.status === 'menunggu' && ids.has(x.userId));
+  const bisa = x => typeof bisaPutus === 'function' ? bisaPutus(x) : PERM.setujuiIzin;
   const nm = id => D.users.find(u => u.id === id);
 
   const days = [...Array(7)].map((_, i) => {
@@ -71,7 +72,7 @@ function pageDashboard(){
       ${pending.map(x => { const u = nm(x.userId) || { nama: '?' }; return `<div class="item">${avatar(u)}
         <div class="grow"><div class="name">${esc(u.nama)} — ${esc(x.jenis)}</div>
         <div class="sub">${fmtTglPendek(x.dari)}${x.sampai !== x.dari ? ' – ' + fmtTglPendek(x.sampai) : ''} · ${esc(x.alasan || '-')}</div></div>
-        ${PERM.setujuiIzin ? `<div class="acts"><button class="btn ghost sm danger-t" onclick="setCuti('${x.id}','ditolak')">Tolak</button>
+        ${bisa(x) ? `<div class="acts"><button class="btn ghost sm danger-t" onclick="setCuti('${x.id}','ditolak')">Tolak</button>
         <button class="btn sm" onclick="setCuti('${x.id}','disetujui')">Setujui</button></div>` : badge('Menunggu')}
       </div>`; }).join('')}</div></div>` : ''}
 
@@ -123,11 +124,7 @@ function dashPribadi(){
         ${badge(r.masuk.status, r.masuk.terlambat ? 'b-warn' : 'b-ok')}</div>`).join('') : '<div class="empty">Belum ada riwayat</div>'}
     </div></div>`;
 }
-async function setCuti(id, status){
-  const x = D.cuti.find(c => c.id === id); if (!x) return;
-  x.status = status; x.oleh = ME.nama; x.diputus = new Date().toISOString();
-  await simpan('cuti', x); toast(status === 'disetujui' ? 'Izin disetujui' : 'Izin ditolak'); render();
-}
+function setCuti(id, status){ putusCuti(id, status); }          // jendela persetujuan ada di menu-absensi.js
 function exportCSV(){
   const ym = today().slice(0, 7);
   const recs = D.absen.filter(r => r.tanggal.startsWith(ym)).sort((a, b) => a.tanggal < b.tanggal ? -1 : 1);
