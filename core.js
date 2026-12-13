@@ -149,9 +149,14 @@ async function kirimApi(action, data, batasDetik){
     throw new Error('Tidak bisa terhubung ke server. Cek internet kamu.');
   } finally { clearTimeout(tm); }
 }
+// Kalau "wajib IP terdaftar" aktif, setiap permintaan membawa IP saat ini (server mengeceknya)
+const wajibIp = () => !!((D && D.settings && D.settings.ipLogin) || (S.infoLogin && S.infoLogin.ipLogin));
 async function api(action, data = {}){
   tandaSibuk(1);
   try {
+    if (S.session && wajibIp() && action !== 'login' && action !== 'logout' && data.ip === undefined) {
+      try { data = Object.assign({}, data, { ip: await ambilIP() }); } catch (e) { data = Object.assign({}, data, { ip: '' }); }
+    }
     let r;
     try { r = await kirimApi(action, data, 40); }
     catch (e) {
@@ -163,6 +168,11 @@ async function api(action, data = {}){
     try { j = await r.json(); } catch (e) { throw new Error('Balasan server tidak dikenali. Cek API_URL di menus.js.'); }
     if (!j.ok) {
       if (j.error === 'SESI_HABIS') { keluarPaksa('Sesi berakhir, silakan login lagi'); throw new Error('Sesi berakhir'); }
+      if (String(j.error).indexOf('IP_DITOLAK:') === 0) {
+        const ip = String(j.error).split(':').slice(1).join(':');
+        keluarPaksa(`Kamu otomatis keluar karena jaringan berubah (IP ${ip} tidak terdaftar). Login lagi dari jaringan kantor.`);
+        throw new Error('Sesi berakhir');
+      }
       throw new Error(j.error || 'Gagal memproses');
     }
     return j.data;
@@ -459,7 +469,8 @@ function renderGagal(msg){
 }
 function keluarPaksa(pesan){
   S.session = null; LS.del(P + 'session'); D = null; ME = null; closeModal();
-  if (pesan) toast(pesan);
+  if (pesan) toast(pesan, 7000);
+  IP_TERAKHIR = null;
   render();
 }
 function tick(){
@@ -773,6 +784,7 @@ async function doLogin(e){
     }
     const r = await DB.login(u, await hash(p), ip);
     S.session = { token: r.token, userId: r.userId }; LS.set(P + 'session', S.session);
+    IP_TERAKHIR = ip || null;
     S.page = 'dashboard'; S.sub = {}; D = null;
     render(true);
   } catch (err) {
@@ -819,3 +831,17 @@ function bolehSegarkan(batas){
 }
 setInterval(() => { if (bolehSegarkan(45000) && S.page === 'dashboard') render(true); }, 15000);
 document.addEventListener('visibilitychange', () => { if (bolehSegarkan(20000)) render(true); });
+
+/* ---------- pantau IP selama login (kalau "wajib IP terdaftar" aktif) ---------- */
+// Tiap 1 menit & tiap aplikasi dibuka lagi: ambil IP; kalau berubah, minta server memeriksa.
+// Server mengeluarkan akun otomatis kalau IP barunya tidak terdaftar. Master tidak dicek.
+let IP_TERAKHIR = null;
+async function pantauIp(){
+  if (!ONLINE || !S.session || !D || !ME || !wajibIp() || peran(ME) === 'master') return;
+  let ip;
+  try { IPCACHE.t = 0; ip = await ambilIP(); } catch (e) { return; }      // internet putus sesaat: coba lagi nanti
+  if (ip === IP_TERAKHIR) return;
+  try { await api('cekIp', { ip }); IP_TERAKHIR = ip; } catch (e) {}
+}
+setInterval(pantauIp, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pantauIp(); });
