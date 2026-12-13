@@ -13,11 +13,34 @@
 <body>
 <div id="app"></div>
 
-<!-- 1. Pengaturan: link database, logo, daftar menu — UBAH DI FILE INI -->
-<script src="menus.js"></script>
-<!-- 2. Inti aplikasi (database, login, kerangka menu) -->
-<script src="core.js"></script>
-<!-- 3. Jalankan -->
-<script>mulai();</script>
+<!--
+  Urutan memuat:
+  1. menus.js  — pengaturan (link database, logo, VERSI, daftar menu). Selalu diambil yang terbaru.
+  2. style.css & core.js — ikut angka VERSI, jadi setelah update semua HP langsung memakai versi baru.
+  3. mulai()   — memuat file-file menu lalu menjalankan aplikasi.
+-->
+<script>
+(function () {
+  function gagal() {
+    document.getElementById('app').innerHTML =
+      '<p style="color:#fff;text-align:center;padding:40px 20px;font-family:sans-serif">Gagal memuat aplikasi. Periksa internet lalu buka ulang.</p>';
+  }
+  var m = document.createElement('script');
+  m.src = 'menus.js?t=' + Date.now();
+  m.onerror = gagal;
+  m.onload = function () {
+    var v = typeof VERSI !== 'undefined' ? VERSI : String(Date.now());
+    var css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = 'style.css?v=' + v;
+    document.head.appendChild(css);
+    var c = document.createElement('script');
+    c.src = 'core.js?v=' + v;
+    c.onerror = gagal;
+    c.onload = function () { mulai(); };
+    document.body.appendChild(c);
+  };
+  document.body.appendChild(m);
+})();
+</script>
 </body>
 </html>
