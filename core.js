@@ -366,7 +366,7 @@ function statusUser(u){
 }
 // kotak hitung mundur izin keluar (dipakai Dashboard & Absensi)
 function bannerIzin(b){
-  return `<div class="banner"><div>${b.ikon} Sedang izin <b>${esc(b.nama)}</b> sejak ${jamDari(b.mulai)} (jatah ${b.durasi} menit)</div>
+  return `<div class="banner"><div>${esc(b.ikon)} Sedang izin <b>${esc(b.nama)}</b> sejak ${jamDari(b.mulai)} (jatah ${esc(b.durasi)} menit)</div>
     <div class="cd" data-until="${deadline(b)}">--:--</div>
     <button class="btn" onclick="selesaiIzin()">Saya sudah kembali</button></div>`;
 }
@@ -502,7 +502,7 @@ async function renderLogin(){
       </form>
       ${info.bukaDaftar ? `<p class="muted" style="text-align:center;margin-top:16px">Belum punya akun?
           <a href="#" onclick="S.layarLogin='daftar';renderDaftar();return false" style="font-weight:600">Daftar di sini</a></p>` : ''}
-      ${info.lineKontak ? `<button type="button" class="btn line-btn" onclick="bukaLuar('${esc(info.lineKontak)}')">
+      ${info.lineKontak ? `<button type="button" class="btn line-btn" data-url="${esc(info.lineKontak)}" onclick="bukaLuar(this.dataset.url)">
           <span class="line-ic">LINE</span> Lupa username / password? Hubungi kami</button>` : ''}
       ${err ? `<div class="note" style="margin:16px 0 0">${esc(err)}</div>` : ''}
       ${ONLINE ? '' : `<p class="muted" style="margin-top:14px;text-align:center">Mode coba (belum tersambung database)</p>`}
@@ -602,7 +602,7 @@ function tawarLapor(id, jenis){
     <p class="muted">Laporkan ke grup LINE kantor. Pesan di bawah sudah terisi otomatis — tinggal pilih grup lalu tekan Kirim di LINE.</p>
     <pre class="pratinjau">${esc(teksLapor(r, jenis))}</pre>
     <button class="btn line-btn" onclick="laporkan('${id}','${jenis}')"><span class="line-ic">LINE</span> Laporkan ke grup LINE</button>
-    ${grup ? `<button class="btn ghost" style="margin-top:10px" onclick="bukaLuar('${esc(grup)}')">Belum masuk grup? Gabung dulu</button>` : ''}
+    ${grup ? `<button class="btn ghost" style="margin-top:10px" data-url="${esc(grup)}" onclick="bukaLuar(this.dataset.url)">Belum masuk grup? Gabung dulu</button>` : ''}
     <button class="btn ghost" style="margin-top:10px" onclick="closeModal()">Nanti saja</button>`);
 }
 async function laporkan(id, jenis){
@@ -626,7 +626,7 @@ async function laporkan(id, jenis){
 
 // buka link luar (LINE, dll.) — di aplikasi Android diteruskan ke aplikasinya
 function bukaLuar(url){
-  url = String(url || '').trim(); if (!url) return;
+  url = String(url || '').trim(); if (!url || /^(javascript|data|vbscript):/i.test(url)) return;
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
   const w = window.open(url, '_blank');
   if (w) { try { w.opener = null; } catch (e) {} } else location.href = url;

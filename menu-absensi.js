@@ -27,8 +27,8 @@ function absHadir(){
       ${!rec && libur ? `<div class="note" style="margin:12px 0 0">Hari ini jadwal libur kamu. Tetap bisa absen kalau masuk lembur.</div>` : ''}
       ${!rec && cuti ? `<div class="note" style="margin:12px 0 0">Kamu tercatat izin ${esc(cuti.jenis.toLowerCase())} hari ini.</div>` : ''}
       <div class="pair">
-        <div><span>Masuk</span><b>${rec ? rec.masuk.jam : '--:--'}</b>${rec ? badge(rec.masuk.status, rec.masuk.terlambat ? 'b-warn' : 'b-ok') : ''}</div>
-        <div><span>Pulang</span><b>${rec?.pulang ? rec.pulang.jam : '--:--'}</b>${rec?.pulang ? badge(rec.pulang.status, rec.pulang.cepat ? 'b-warn' : 'b-ok') : ''}</div>
+        <div><span>Masuk</span><b>${rec ? esc(rec.masuk.jam) : '--:--'}</b>${rec ? badge(rec.masuk.status, rec.masuk.terlambat ? 'b-warn' : 'b-ok') : ''}</div>
+        <div><span>Pulang</span><b>${rec?.pulang ? esc(rec.pulang.jam) : '--:--'}</b>${rec?.pulang ? badge(rec.pulang.status, rec.pulang.cepat ? 'b-warn' : 'b-ok') : ''}</div>
       </div>
       ${rec ? ['masuk', 'pulang'].filter(j => perluLapor(rec, j) && !rec[j].lapor).map(j => `
         <div class="note" style="margin:0 0 12px">Absen ${j === 'masuk' ? 'masuk' : 'pulang'} kamu (${esc(rec[j].status)}) belum dilaporkan ke grup LINE.
@@ -39,7 +39,7 @@ function absHadir(){
     </div>
     <div class="card"><h2>Riwayat 7 absen terakhir</h2><div class="list">
       ${riwayat.length ? riwayat.map(r => `<div class="item"><div class="grow">
-        <div class="name">${fmtTgl(r.tanggal)}</div><div class="sub">${esc(r.shiftNama)} · Masuk ${r.masuk.jam} · Pulang ${r.pulang?.jam || '–'}</div></div>
+        <div class="name">${fmtTgl(r.tanggal)}</div><div class="sub">${esc(r.shiftNama)} · Masuk ${esc(r.masuk.jam)} · Pulang ${esc(r.pulang?.jam || '–')}</div></div>
         ${badge(r.masuk.status, r.masuk.terlambat ? 'b-warn' : 'b-ok')}</div>`).join('') : '<div class="empty">Belum ada riwayat</div>'}
     </div></div>`;
 }
@@ -173,7 +173,7 @@ function absKeluar(){
     <div class="card"><h2>Izin keluar shift ini</h2><div class="list">
       ${hariIni.length ? hariIni.map(x => `<div class="item"><span style="font-size:22px">${esc(x.ikon)}</span>
         <div class="grow"><div class="name">${esc(x.nama)}</div>
-        <div class="sub">${jamDari(x.mulai)} – ${x.selesai ? jamDari(x.selesai) : 'sekarang'}${x.selesai ? ` · ${x.lama} mnt` : ''}</div></div>
+        <div class="sub">${jamDari(x.mulai)} – ${x.selesai ? jamDari(x.selesai) : 'sekarang'}${x.selesai ? ` · ${esc(x.lama)} mnt` : ''}</div></div>
         ${!x.selesai ? badge('Berjalan', 'b-pur') : x.lewat > 0 ? badge(`Lewat ${x.lewat} mnt`, 'b-bad') : badge('Tepat', 'b-ok')}</div>`).join('') : '<div class="empty">Belum ada izin keluar</div>'}
     </div></div>`;
 }

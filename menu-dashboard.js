@@ -55,7 +55,7 @@ function pageDashboard(){
         <h2>Sedang izin keluar ${badge(keluar.length, 'b-pur')}</h2>
         <div class="list">${keluar.length ? keluar.map(b => { const u = nm(b.userId) || { nama: '?' }; return `
           <div class="item">${avatar(u)}<div class="grow"><div class="name">${esc(u.nama)}</div>
-          <div class="sub">${b.ikon} ${esc(b.nama)} · mulai ${jamDari(b.mulai)} · jatah ${b.durasi} mnt</div></div>
+          <div class="sub">${esc(b.ikon)} ${esc(b.nama)} · mulai ${jamDari(b.mulai)} · jatah ${esc(b.durasi)} mnt</div></div>
           <b class="cd" data-until="${deadline(b)}"></b></div>`; }).join('') : '<div class="empty">Tidak ada yang sedang izin</div>'}</div>
       </div>
       <div class="card">
@@ -79,10 +79,10 @@ function pageDashboard(){
       <div class="scroll"><table>
         <tr><th>Karyawan</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr>
         ${rows.length ? rows.map(({ u, s }) => `<tr>
-          <td><div style="display:flex;gap:10px;align-items:center">${s.rec?.masuk?.foto ? `<img class="thumb" src="${s.rec.masuk.foto}" onclick="lihatFoto('${s.rec.id}','masuk')">` : avatar(u)}
+          <td><div style="display:flex;gap:10px;align-items:center">${s.rec?.masuk?.foto ? `<img class="thumb" src="${esc(s.rec.masuk.foto)}" onclick="lihatFoto('${s.rec.id}','masuk')">` : avatar(u)}
             <div><div class="name">${esc(u.nama)}</div><div class="sub">${esc(divOf(u)?.nama || '-')} · ${esc(shiftOf(u)?.nama || 'tanpa shift')}</div></div></div></td>
-          <td>${s.rec ? s.rec.masuk.jam : '–'}</td>
-          <td>${s.rec?.pulang ? s.rec.pulang.jam : '–'}</td>
+          <td>${s.rec ? esc(s.rec.masuk.jam) : '–'}</td>
+          <td>${s.rec?.pulang ? esc(s.rec.pulang.jam) : '–'}</td>
           <td>${badge(s.label, s.cls)} ${badgeLapor(s.rec)}</td></tr>`).join('') : `<tr><td colspan="4" class="empty">Belum ada karyawan. Tambahkan di menu Karyawan.</td></tr>`}
       </table></div>
     </div>`;
@@ -104,8 +104,8 @@ function dashPribadi(){
     <div class="card">
       <h2>Hari ini ${badge(s.label, s.cls)}</h2>
       <div class="pair">
-        <div><span>Masuk</span><b>${s.rec ? s.rec.masuk.jam : '--:--'}</b></div>
-        <div><span>Pulang</span><b>${s.rec?.pulang ? s.rec.pulang.jam : '--:--'}</b></div>
+        <div><span>Masuk</span><b>${s.rec ? esc(s.rec.masuk.jam) : '--:--'}</b></div>
+        <div><span>Pulang</span><b>${s.rec?.pulang ? esc(s.rec.pulang.jam) : '--:--'}</b></div>
       </div>
       <p class="muted" style="margin-bottom:12px">Shift ${esc(sh ? `${sh.nama} (${sh.masuk}–${sh.pulang})` : 'belum diatur')}</p>
       ${PERM.absensi ? `<button class="btn" onclick="go('absensi')">Buka menu Absensi</button>` : ''}
@@ -119,7 +119,7 @@ function dashPribadi(){
     </div>
     <div class="card"><h2>Riwayat terakhir</h2><div class="list">
       ${riwayat.length ? riwayat.map(r => `<div class="item"><div class="grow">
-        <div class="name">${fmtTgl(r.tanggal)}</div><div class="sub">Masuk ${r.masuk.jam} · Pulang ${r.pulang?.jam || '–'}</div></div>
+        <div class="name">${fmtTgl(r.tanggal)}</div><div class="sub">Masuk ${esc(r.masuk.jam)} · Pulang ${esc(r.pulang?.jam || '–')}</div></div>
         ${badge(r.masuk.status, r.masuk.terlambat ? 'b-warn' : 'b-ok')}</div>`).join('') : '<div class="empty">Belum ada riwayat</div>'}
     </div></div>`;
 }
@@ -145,8 +145,8 @@ function exportCSV(){
 }
 function lihatFoto(id, jenis){
   const r = D.absen.find(x => x.id === id); const x = r && r[jenis]; if (!x || !x.foto) return;
-  modal(`<img class="bigimg" src="${x.foto}">
+  modal(`<img class="bigimg" src="${esc(x.foto)}">
     <p style="margin-top:10px"><b>${esc(r.nama)}</b> — ${jenis} ${x.jam}, ${fmtTgl(r.tanggal)}</p>
-    <p class="muted">${x.lat != null ? `<a href="https://maps.google.com/?q=${x.lat},${x.lng}" target="_blank">Lihat lokasi di peta</a>` : 'Tanpa lokasi'}${x.jarak != null ? ` · ${x.jarak} m dari kantor` : ''}${x.ip ? ` · IP ${esc(x.ip)}` : ''}</p>
+    <p class="muted">${x.lat != null ? `<a href="https://maps.google.com/?q=${Number(x.lat)},${Number(x.lng)}" target="_blank" rel="noopener">Lihat lokasi di peta</a>` : 'Tanpa lokasi'}${x.jarak != null ? ` · ${esc(x.jarak)} m dari kantor` : ''}${x.ip ? ` · IP ${esc(x.ip)}` : ''}</p>
     <button class="btn ghost" style="margin-top:12px" onclick="closeModal()">Tutup</button>`);
 }
