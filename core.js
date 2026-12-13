@@ -15,10 +15,16 @@ const DEF_SETTINGS = {
 };
 // Hak akses umum (bukan menu). Hak akses "buka menu" dibuat otomatis dari tiap file menu.
 const AKSES_UMUM = [
-  { id: 'lihatSemua',  label: 'Lihat data semua karyawan',        akses: { admin: true, supervisor: true,  karyawan: false } },
-  { id: 'setujuiIzin', label: 'Setujui / tolak izin tidak masuk', akses: { admin: true, supervisor: true,  karyawan: false } }
+  { id: 'lihatSemua',  label: 'Lihat data semua karyawan',        akses: { leader: true, master: true } },
+  { id: 'setujuiIzin', label: 'Setujui / tolak izin tidak masuk', akses: { leader: true, master: true } }
 ];
-const ROLE_LABEL = { admin:'Admin', supervisor:'Supervisor', karyawan:'Karyawan' };
+// Urutan dari yang paling rendah. "master" selalu punya semua akses.
+const ROLE_LABEL = { staff: 'Staff', cs: 'CS', admin: 'Admin', leader: 'Leader', master: 'Master' };
+const ROLE_WARNA = { staff: '', cs: 'b-info', admin: 'b-ok', leader: 'b-warn', master: 'b-pur' };
+// Nama role versi lama → versi baru (dipakai sampai Code.gs baru memindahkan datanya)
+const ROLE_LAMA = { admin: 'master', supervisor: 'leader', karyawan: 'staff' };
+function roleBaru(){ return !!(D && D.settings && Number(D.settings.versiRole) >= 2); }
+function peran(u){ const r = u && u.role; return roleBaru() ? r : (ROLE_LAMA[r] || r); }
 const JENIS_CUTI = ['Sakit', 'Cuti', 'Keperluan keluarga', 'Lainnya'];
 const HARI = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 const HARI_URUT = [1,2,3,4,5,6,0];
@@ -142,8 +148,8 @@ async function muatData(){
   KOLEKSI.forEach(c => o[c] = raw[c] || []);
   o.settings = Object.assign({}, DEF_SETTINGS, raw.settings || {});
   o.rolesRaw = raw.roles || {};
-  o.roles = gabungRole(o.rolesRaw);
   D = o; S.dimuat = Date.now();
+  D.roles = gabungRole(o.rolesRaw);                    // setelah D terisi (perlu tahu versi role)
   if (raw.waktuServer) {
     const selisih = Math.round(Math.abs(Date.now() - new Date(raw.waktuServer).getTime()) / 60000);
     if (selisih > 5 && !S.peringatanJam) { S.peringatanJam = true; setTimeout(() => toast(`Jam HP kamu beda ${selisih} menit dari server. Atur jam HP ke otomatis supaya bisa absen.`, 7000), 800); }
@@ -151,11 +157,16 @@ async function muatData(){
 }
 function gabungRole(r){
   const out = {};
+  if (!roleBaru()) {                                               // pengaturan role versi lama
+    const L = r || {};
+    r = Object.assign({ leader: L.supervisor, staff: L.karyawan, cs: L.karyawan, admin: L.karyawan },
+      ...Object.keys(ROLE_LABEL).filter(k => k !== 'admin' && L[k]).map(k => ({ [k]: L[k] })));
+  }
   for (const role of Object.keys(ROLE_LABEL)) {
     out[role] = {};
     for (const a of daftarAkses()) {
       const v = r[role] && r[role][a.id];
-      out[role][a.id] = role === 'admin' ? true                       // admin selalu punya semua akses
+      out[role][a.id] = role === 'master' ? true                      // master selalu punya semua akses
         : (v !== undefined ? !!v : !!(a.akses || {})[role]);
     }
   }
@@ -248,9 +259,9 @@ const I = {
    ===================================================================== */
 const MENUS = [];
 function daftarMenu(m){
-  // m = { id, label, icon, urutan, akses:{admin,supervisor,karyawan}, render() }
+  // m = { id, label, icon, urutan, akses:{staff,cs,admin,leader,master}, render() }
   if (MENUS.some(x => x.id === m.id)) return console.warn('Menu ganda:', m.id);
-  MENUS.push(Object.assign({ urutan: 50, akses: { admin: true } }, m));
+  MENUS.push(Object.assign({ urutan: 50, akses: { master: true } }, m));
   MENUS.sort((a, b) => a.urutan - b.urutan);
 }
 // semua hak akses: "buka menu X" + akses umum
@@ -290,8 +301,9 @@ async function seedLokal(){
     await DB_LOKAL.put('izinTypes', { id: uid(), ikon, nama, durasi, kuota, dari, sampai, aktif: true });
   await DB_LOKAL.put('users', {
     id: uid(), nama: 'Administrator', username: 'admin', pass: await hash('admin123'), telp: '',
-    role: 'admin', divisiId: dv.id, shiftId: sh.id, ipList: [], wajibAbsen: false, aktif: true, dibuat: new Date().toISOString()
+    role: 'master', divisiId: dv.id, shiftId: sh.id, ipList: [], wajibAbsen: false, aktif: true, dibuat: new Date().toISOString()
   });
+  LS.set(P + 'settings', Object.assign(LS.get(P + 'settings', {}), { versiRole: 2 }));
   LS.set(P + 'seeded', true);
 }
 /* ---------- logika absen ---------- */
@@ -360,7 +372,7 @@ async function render(muatUlang){
   document.title = D.settings.namaUsaha;
   ME = D.users.find(u => u.id === S.session.userId && u.aktif !== false);
   if (!ME) return keluarPaksa('Akun tidak ditemukan atau dinonaktifkan');
-  PERM = D.roles[ME.role] || {};
+  PERM = D.roles[peran(ME)] || {};
   const menus = [...MENUS.filter(m => PERM[m.id]), MENU_KELUAR];
   if (!PERM[S.page]) S.page = menus[0].id;
   const nav = m => `<button class="nav ${S.page === m.id ? 'on' : ''} ${m.id === 'logout' ? 'out' : ''}" onclick="go('${m.id}')">${m.icon}<span>${m.label}</span></button>`;
@@ -480,7 +492,7 @@ function bukaProfil(){
   modal(`
     <div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${avatar(ME, true)}
       <div><h2 style="margin:0">${esc(ME.nama)}</h2>
-      <div class="sub">@${esc(ME.username)} · ${ROLE_LABEL[ME.role]} · ${esc(dv?.nama || 'Tanpa divisi')} · Shift ${esc(sh?.nama || '-')}</div></div></div>
+      <div class="sub">@${esc(ME.username)} · ${ROLE_LABEL[peran(ME)] || ME.role} · ${esc(dv?.nama || 'Tanpa divisi')} · Shift ${esc(sh?.nama || '-')}</div></div></div>
     <label>Nama</label><input id="pfNama" value="${esc(ME.nama)}">
     <label>No. HP</label><input id="pfTelp" inputmode="tel" value="${esc(ME.telp || '')}">
     <label>Password lama (isi kalau mau ganti password)</label><input id="pfOld" type="password">

@@ -4,7 +4,7 @@
    ===================================================================== */
 daftarMenu({
   id: 'absensi', label: 'Absensi', icon: I.absen, urutan: 20,
-  akses: { admin: true, supervisor: true, karyawan: true },
+  akses: { staff: true, cs: true, admin: true, leader: true, master: true },
   render: pageAbsensi
 });
 

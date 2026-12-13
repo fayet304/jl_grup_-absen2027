@@ -4,7 +4,7 @@
    ===================================================================== */
 daftarMenu({
   id: 'dashboard', label: 'Dashboard', icon: I.dash, urutan: 10,
-  akses: { admin: true, supervisor: true, karyawan: true },
+  akses: { staff: true, cs: true, admin: true, leader: true, master: true },
   render: pageDashboard
 });
 

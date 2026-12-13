@@ -8,7 +8,7 @@
 daftarMenu({
   id: 'admin', label: 'Admin', urutan: 35,
   icon: sv('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/>'),
-  akses: { admin: true, supervisor: true, karyawan: true },
+  akses: { staff: true, cs: true, admin: true, leader: true, master: true },
   render: pageAdminLink
 });
 

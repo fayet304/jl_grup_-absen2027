@@ -5,7 +5,7 @@
    ===================================================================== */
 daftarMenu({
   id: 'kasir', label: 'Kasir', icon: I.kasir, urutan: 40,
-  akses: { admin: true, supervisor: true, karyawan: true },
+  akses: { staff: true, cs: true, admin: true, leader: true, master: true },
   render: pageKasir
 });
 

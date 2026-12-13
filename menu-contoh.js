@@ -10,7 +10,7 @@ daftarMenu({
   // ikon: pakai I.dash / I.absen / I.users / I.kasir, atau buat sendiri dengan sv('...')
   icon: sv('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),
   // siapa yang boleh buka (bisa diubah lagi di Karyawan → Role)
-  akses: { admin: true, supervisor: false, karyawan: false },
+  akses: { master: true },
   render: halamanContoh
 });
 

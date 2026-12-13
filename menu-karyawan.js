@@ -4,7 +4,7 @@
    ===================================================================== */
 daftarMenu({
   id: 'karyawan', label: 'Karyawan', icon: I.users, urutan: 30,
-  akses: { admin: true, supervisor: false, karyawan: false },
+  akses: { master: true },
   render: pageKaryawan
 });
 
@@ -28,16 +28,15 @@ function listAkun(){
   const q = S.q.toLowerCase();
   const list = D.users.filter(u => !q || u.nama.toLowerCase().includes(q) || u.username.includes(q))
     .sort((a, b) => a.nama.localeCompare(b.nama));
-  const rc = { admin: 'b-pur', supervisor: 'b-info', karyawan: '' };
   $('#listAkun').innerHTML = list.length ? list.map(u => `<div class="item">${avatar(u, true)}
     <div class="grow"><div class="name">${esc(u.nama)} ${u.aktif === false ? badge('Nonaktif', 'b-bad') : ''}</div>
       <div class="sub">@${esc(u.username)} · ${esc(divOf(u)?.nama || 'Tanpa divisi')} · Shift ${esc(shiftOf(u)?.nama || '-')}${u.ipList?.length ? ' · IP khusus' : ''}</div>
-      <div style="margin-top:3px">${badge(ROLE_LABEL[u.role], rc[u.role])}</div></div>
+      <div style="margin-top:3px">${badge(ROLE_LABEL[peran(u)] || u.role, ROLE_WARNA[peran(u)])}</div></div>
     <div class="acts"><button class="btn ghost sm" onclick="formAkun('${u.id}')">Ubah</button></div>
   </div>`).join('') : '<div class="empty">Tidak ada akun</div>';
 }
 function formAkun(id){
-  const u = D.users.find(x => x.id === id) || { nama: '', username: '', telp: '', role: 'karyawan', divisiId: D.divisi[0]?.id || '', shiftId: D.shifts[0]?.id || '', ipList: [], wajibAbsen: true, aktif: true };
+  const u = D.users.find(x => x.id === id) || { nama: '', username: '', telp: '', role: 'staff', divisiId: D.divisi[0]?.id || '', shiftId: D.shifts[0]?.id || '', ipList: [], wajibAbsen: true, aktif: true };
   const opt = (arr, cur) => `<option value="">— Tidak ada —</option>` + arr.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.nama)}</option>`).join('');
   modal(`
     <h2>${id ? 'Ubah akun' : 'Tambah akun'}</h2>
@@ -48,7 +47,7 @@ function formAkun(id){
     </div>
     <label>Password ${id ? '(kosongkan kalau tidak diganti)' : ''}</label><input id="aPass" type="text" placeholder="minimal 6 karakter">
     <div class="row">
-      <div><label>Role</label><select id="aRole">${Object.keys(ROLE_LABEL).map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select></div>
+      <div><label>Role</label><select id="aRole">${Object.keys(ROLE_LABEL).map(r => `<option value="${r}" ${peran(u) === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select></div>
       <div><label>Divisi</label><select id="aDiv">${opt(D.divisi, u.divisiId)}</select></div>
     </div>
     <label>Shift</label><select id="aShift">${opt(D.shifts.map(s => ({ ...s, nama: `${s.nama} (${s.masuk}–${s.pulang})` })), u.shiftId)}</select>
@@ -71,7 +70,7 @@ async function simpanAkun(id){
   if (!old && pass.length < 6) return toast('Password minimal 6 karakter');
   if (old && pass && pass.length < 6) return toast('Password minimal 6 karakter');
   const role = $('#aRole').value, aktif = $('#aAktif').checked;
-  if (id === ME.id && (role !== 'admin' || !aktif)) return toast('Tidak bisa menurunkan role / menonaktifkan akun sendiri');
+  if (id === ME.id && (role !== peran(ME) || !aktif)) return toast('Tidak bisa mengubah role / menonaktifkan akun sendiri');
   const u = {
     ...(old || { id: uid(), dibuat: new Date().toISOString() }),
     nama, username, telp: $('#aTelp').value.trim(), role, aktif,
@@ -120,17 +119,17 @@ function kRole(){
   const roles = Object.keys(ROLE_LABEL);
   $('#sub').innerHTML = `
     <div class="card"><h2>Hak akses per role</h2>
-      <p class="muted" style="margin-bottom:10px">Atur menu dan fitur yang bisa dibuka tiap role. Admin selalu punya akses penuh supaya tidak terkunci.</p>
+      <p class="muted" style="margin-bottom:10px">Atur menu dan fitur yang bisa dibuka tiap role. Master selalu punya akses penuh supaya tidak terkunci.</p>
       <div class="scroll"><table>
-        <tr><th>Akses</th>${roles.map(r => `<th class="c">${ROLE_LABEL[r]}<br><span class="muted">${D.users.filter(u => u.role === r).length} org</span></th>`).join('')}</tr>
-        ${daftarAkses().map(({ id: k, label: l }) => `<tr><td>${l}</td>${roles.map(r => `<td class="c"><input type="checkbox" style="width:20px;height:20px" id="rp_${r}_${k}" ${D.roles[r][k] ? 'checked' : ''} ${r === 'admin' ? 'disabled' : ''}></td>`).join('')}</tr>`).join('')}
+        <tr><th>Akses</th>${roles.map(r => `<th class="c">${ROLE_LABEL[r]}<br><span class="muted">${D.users.filter(u => peran(u) === r).length} org</span></th>`).join('')}</tr>
+        ${daftarAkses().map(({ id: k, label: l }) => `<tr><td>${l}</td>${roles.map(r => `<td class="c"><input type="checkbox" style="width:20px;height:20px" id="rp_${r}_${k}" ${D.roles[r][k] ? 'checked' : ''} ${r === 'master' ? 'disabled' : ''}></td>`).join('')}</tr>`).join('')}
       </table></div>
       <button class="btn" style="margin-top:14px" onclick="simpanRole()">Simpan hak akses</button>
     </div>`;
 }
 async function simpanRole(){
   const out = {};
-  for (const r of Object.keys(ROLE_LABEL)) { out[r] = {}; for (const { id: k } of daftarAkses()) out[r][k] = r === 'admin' ? true : $(`#rp_${r}_${k}`).checked; }
+  for (const r of Object.keys(ROLE_LABEL)) { out[r] = {}; for (const { id: k } of daftarAkses()) out[r][k] = r === 'master' ? true : $(`#rp_${r}_${k}`).checked; }
   await simpanRoleDB(out); toast('Hak akses disimpan'); render();
 }
 
