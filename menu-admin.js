@@ -51,6 +51,10 @@ function pageAdminLink(){
       <p class="muted" style="flex:1">${linkEdit ? 'Mode atur: ketuk tombol untuk mengubah nama & link.' : 'Ketuk tombol untuk membuka halaman tujuan.'}</p>
       <button class="btn ${linkEdit ? '' : 'ghost'} sm" style="flex:none" onclick="linkEdit=!linkEdit;render()">${linkEdit ? '✓ Selesai' : '⚙ Atur link'}</button>
     </div>` : ''}
+    ${bisaAtur && linkEdit ? `<div class="card" style="padding:12px 16px">
+      <label class="check" style="margin:0"><input type="checkbox" ${pakaiChrome() ? 'checked' : ''} onchange="aturChrome(this.checked)">
+        Di aplikasi Android JL, buka link di aplikasi Chrome (bukan di dalam aplikasi JL)</label>
+    </div>` : ''}
     <div class="link-grid">
       ${list.map((k, ki) => `
         <div class="card link-card">
@@ -75,14 +79,40 @@ function cariLink(list, kid, tid){
   const k = list.find(x => x.id === kid);
   return { k, t: k && tid ? k.tombol.find(x => x.id === tid) : null };
 }
+// Apakah web sedang dibuka dari aplikasi Android JL (bukan dari browser biasa)?
+const DI_APK_ANDROID = (() => {
+  try {
+    if (!/Android/i.test(navigator.userAgent)) return false;
+    if (document.referrer.indexOf('android-app://') === 0) sessionStorage.setItem('jl_apk', '1');
+    return sessionStorage.getItem('jl_apk') === '1' || matchMedia('(display-mode: standalone)').matches;
+  } catch (e) { return false; }
+})();
+const pakaiChrome = () => D.settings.linkChrome !== false;      // bawaan: aktif
+
+// Link "intent" Android: menyuruh HP membuka link di aplikasi Chrome, bukan di dalam aplikasi JL
+function linkChrome(url){
+  const u = new URL(url);
+  return 'intent://' + u.host + u.pathname + u.search +          // bagian #... dibuang supaya format intent tidak rusak
+    '#Intent;scheme=' + u.protocol.replace(':', '') + ';package=com.android.chrome;' +
+    'S.browser_fallback_url=' + encodeURIComponent(url) + ';end';
+}
+
 function bukaLink(kid, tid){
   const { t } = cariLink(daftarLink(), kid, tid);
   if (!t || !t.url) return toast('Link belum diatur oleh admin');
   let url = t.url.trim();
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  if (DI_APK_ANDROID && pakaiChrome()) {
+    try { location.href = linkChrome(url); return; } catch (e) {}
+  }
   const w = window.open(url, '_blank');
   if (w) { try { w.opener = null; } catch (e) {} }
   else toast('Browser memblokir tab baru. Izinkan pop-up untuk situs ini.');
+}
+
+async function aturChrome(v){
+  await simpanSetting(Object.assign({}, D.settings, { linkChrome: !!v }));
+  toast(v ? 'Link akan dibuka di aplikasi Chrome' : 'Link dibuka di dalam aplikasi JL'); render();
 }
 
 /* ---- atur kartu ---- */
