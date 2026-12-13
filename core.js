@@ -64,6 +64,22 @@ const DB_LOKAL = {
     return { token: 'lokal', userId: u.id };
   },
   async daftarGet(){ return LS.get(P + 'daftar', {}); },
+  async resetMinta(d){
+    const u = LS.get(P + 'users', []).find(x => x.username === d.username), dv = u && LS.get(P + 'divisi', []).find(x => x.id === u.divisiId);
+    if (u && dv && dv.nama.toLowerCase() === String(d.divisi).toLowerCase()) {
+      const r = LS.get(P + 'reset', {}); r[u.id] = { nama: u.nama, username: u.username, divisi: dv.nama, kode: String(100000 + Math.floor(Math.random() * 900000)), exp: Date.now() + 9e5, dibuat: new Date().toISOString(), mode: 'atasan' };
+      LS.set(P + 'reset', r);
+    }
+    return { mode: 'atasan' };
+  },
+  async resetSandi(d){
+    const a = LS.get(P + 'users', []), u = a.find(x => x.username === d.username), r = LS.get(P + 'reset', {}), e = u && r[u.id];
+    if (!e || e.exp < Date.now()) throw new Error('Kode tidak valid atau sudah kedaluwarsa. Minta kode baru.');
+    if (String(d.kode).trim() !== e.kode) throw new Error('Kode verifikasi salah');
+    u.pass = d.passBaru; LS.set(P + 'users', a); delete r[u.id]; LS.set(P + 'reset', r); return { nama: u.nama };
+  },
+  async resetDaftar(){ const r = LS.get(P + 'reset', {}); return Object.keys(r).filter(k => r[k].exp > Date.now()).map(k => Object.assign({ id: k }, r[k])); },
+  async resetHapus(id){ const r = LS.get(P + 'reset', {}); delete r[id]; LS.set(P + 'reset', r); return true; },
   async daftarSave(d){
     const kode = String(d.kode || '').trim().toUpperCase();
     if (d.aktif && kode.length < 6) throw new Error('Kode pendaftaran minimal 6 karakter');
@@ -165,6 +181,10 @@ const DB_ONLINE = {
   line:         (aksi, d)   => api(aksi, { data: d || {} }),
   lapor:        (id, jenis) => api('lapor', { id, jenis }),
   daftar:       d           => api('daftar', { data: d }),
+  resetMinta:   d           => api('resetMinta', { data: d }),
+  resetSandi:   d           => api('resetSandi', { data: d }),
+  resetDaftar:  ()          => api('resetDaftar'),
+  resetHapus:   id          => api('resetHapus', { id }),
   daftarGet:    ()          => api('daftarGet'),
   daftarSave:   d           => api('daftarSave', { data: d }),          // lineInfo, lineSave, lineTangkap, lineLepas, lineTes
   async resetAll(){ throw new Error('Mode online: data dihapus langsung dari Google Sheets'); }
@@ -486,6 +506,7 @@ async function renderLogin(){
   document.title = info.namaUsaha;
   S.infoLogin = info;
   if (S.layarLogin === 'daftar' && info.bukaDaftar) return renderDaftar();
+  if (S.layarLogin === 'reset') return renderReset();
   S.layarLogin = 'login';
   $('#app').innerHTML = `
     <div class="login"><div class="login-box">
@@ -500,7 +521,9 @@ async function renderLogin(){
           <button type="button" onclick="togglePw('lgP',this)">Lihat</button></div>
         <button class="btn" id="lgBtn" style="margin-top:18px">Masuk</button>
       </form>
-      ${info.bukaDaftar ? `<p class="muted" style="text-align:center;margin-top:16px">Belum punya akun?
+      <p class="muted" style="text-align:center;margin-top:14px">Lupa sandi?
+        <a href="#" onclick="S.layarLogin='reset';renderReset();return false" style="font-weight:600">Reset di sini</a></p>
+      ${info.bukaDaftar ? `<p class="muted" style="text-align:center;margin-top:6px">Belum punya akun?
           <a href="#" onclick="S.layarLogin='daftar';renderDaftar();return false" style="font-weight:600">Daftar di sini</a></p>` : ''}
       ${info.lineKontak ? `<button type="button" class="btn line-btn" data-url="${esc(info.lineKontak)}" onclick="bukaLuar(this.dataset.url)">
           <span class="line-ic">LINE</span> Lupa username / password? Hubungi kami</button>` : ''}
@@ -508,6 +531,71 @@ async function renderLogin(){
       ${ONLINE ? '' : `<p class="muted" style="margin-top:14px;text-align:center">Mode coba (belum tersambung database)</p>`}
     </div></div>`;
 }
+/* =================== RESET SANDI (dari halaman login) =================== */
+function renderReset(){
+  const info = S.infoLogin || {}, R = S.reset || (S.reset = {});
+  const opsi = (info.divisi || []).map(d => `<option ${R.divisi === d ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  $('#app').innerHTML = `
+    <div class="login"><div class="login-box">
+      <div class="logo">${logoBrand()}</div>
+      <h1>Reset sandi</h1>
+      ${!R.diminta ? `
+        <p class="muted">Isi username & divisi kamu, lalu tekan <b>Minta kode</b>.</p>
+        <form onsubmit="mintaKodeReset(event)">
+          <label>Username</label><input id="rsUser" autocapitalize="none" spellcheck="false" required value="${esc(R.username || '')}">
+          <label>Divisi</label>
+          ${opsi ? `<select id="rsDiv" required><option value="">— pilih divisi —</option>${opsi}</select>` : `<input id="rsDiv" required value="${esc(R.divisi || '')}">`}
+          <button class="btn" id="rsMinta" style="margin-top:18px">Minta kode</button>
+        </form>` : `
+        <div class="note" style="margin:8px 0 4px">${R.mode === 'bot'
+          ? 'Kalau username & divisi cocok, <b>kode verifikasi sudah dikirim ke grup LINE kantor</b>. Buka grup LINE lalu masukkan kodenya di bawah (berlaku 15 menit).'
+          : 'Kalau username & divisi cocok, <b>permintaanmu sudah masuk ke atasan</b>. Kabari grup LINE kantor, atasan akan mengirim kode verifikasinya (berlaku 15 menit).'}</div>
+        ${R.mode !== 'bot' ? `<button class="btn line-btn" onclick="kabariReset()"><span class="line-ic">LINE</span> Kabari grup LINE</button>` : ''}
+        <form onsubmit="kirimReset(event)">
+          <label>Username</label><input value="${esc(R.username)}" disabled>
+          <label>Kode verifikasi (6 angka)</label>
+          <input id="rsKode" inputmode="numeric" maxlength="6" required autocomplete="one-time-code" style="letter-spacing:4px;font-size:18px">
+          <label>Password baru</label>
+          <div class="pw"><input id="rsPass" type="password" autocomplete="new-password" required placeholder="minimal 6 karakter">
+            <button type="button" onclick="togglePw('rsPass',this)">Lihat</button></div>
+          <label>Ulangi password baru</label><input id="rsPass2" type="password" autocomplete="new-password" required>
+          <button class="btn" id="rsKirim" style="margin-top:18px">Reset sandi</button>
+        </form>
+        <button class="btn ghost" style="margin-top:10px" onclick="S.reset={username:S.reset.username,divisi:S.reset.divisi};renderReset()">Minta kode lagi</button>`}
+      <button class="btn ghost" style="margin-top:10px" onclick="S.layarLogin='login';S.reset=null;renderLogin()">← Kembali ke login</button>
+    </div></div>`;
+}
+async function mintaKodeReset(e){
+  e.preventDefault();
+  const username = $('#rsUser').value.trim().toLowerCase(), divisi = $('#rsDiv').value.trim(), btn = $('#rsMinta');
+  if (!username || !divisi) return toast('Isi username dan divisi');
+  btn.disabled = true; btn.textContent = 'Memproses…';
+  try {
+    const r = await DB.resetMinta({ username, divisi });
+    S.reset = { username, divisi, diminta: true, mode: r.mode };
+    renderReset();
+  } catch (err) { btn.disabled = false; btn.textContent = 'Minta kode'; toast(err.message); }
+}
+function kabariReset(){
+  const R = S.reset || {}, nama = (S.infoLogin || {}).namaUsaha || 'JL GRUP';
+  bagikanLine('🔑 Saya @' + R.username + ' (' + R.divisi + ') minta kode reset sandi aplikasi ' + nama + '. Mohon dikirim kodenya. Terima kasih.');
+}
+async function kirimReset(e){
+  e.preventDefault();
+  const R = S.reset || {}, kode = $('#rsKode').value.trim(), p1 = $('#rsPass').value, p2 = $('#rsPass2').value, btn = $('#rsKirim');
+  if (!/^\d{6}$/.test(kode)) return toast('Kode verifikasi 6 angka');
+  if (p1.length < 6) return toast('Password minimal 6 karakter');
+  if (p1 !== p2) return toast('Ulangi password tidak sama');
+  btn.disabled = true; btn.textContent = 'Memproses…';
+  try {
+    const r = await DB.resetSandi({ username: R.username, kode, passBaru: await hash(p1) });
+    S.reset = null; S.layarLogin = 'login';
+    await renderLogin();
+    if ($('#lgU')) $('#lgU').value = R.username;
+    toast(`Sandi ${r.nama} berhasil diganti. Silakan login.`, 5000);
+  } catch (err) { btn.disabled = false; btn.textContent = 'Reset sandi'; toast(err.message); }
+}
+
 /* =================== DAFTAR AKUN (oleh karyawan sendiri) =================== */
 function renderDaftar(){
   const info = S.infoLogin || { namaUsaha: 'JL GRUP' };
@@ -605,18 +693,47 @@ function tawarLapor(id, jenis){
     ${grup ? `<button class="btn ghost" style="margin-top:10px" data-url="${esc(grup)}" onclick="bukaLuar(this.dataset.url)">Belum masuk grup? Gabung dulu</button>` : ''}
     <button class="btn ghost" style="margin-top:10px" onclick="closeModal()">Nanti saja</button>`);
 }
+// Kirim teks lewat LINE milik pengguna sendiri.
+// HP: langsung membuka aplikasi LINE dengan pesan terisi.
+// Laptop/PC: LINE untuk PC tidak mendukung link "share", jadi pesan disalin otomatis lalu tinggal ditempel.
+const DI_HP = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+async function salinTeks(teks){
+  try { await navigator.clipboard.writeText(teks); return true; }
+  catch (e) {
+    const t = document.createElement('textarea'); t.value = teks; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (x) {}
+    t.remove(); return ok;
+  }
+}
+async function bagikanLine(teks){
+  const web = 'https://line.me/R/share?text=' + encodeURIComponent(teks);
+  if (/Android/i.test(navigator.userAgent)) {
+    location.href = 'intent://line.me/R/share?text=' + encodeURIComponent(teks) +
+      '#Intent;scheme=https;package=jp.naver.line.android;S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
+    toast('Pilih grup kantor di LINE, lalu tekan Kirim', 5000);
+    return;
+  }
+  if (DI_HP) { const w = window.open(web, '_blank'); if (!w) location.href = web; toast('Pilih grup kantor di LINE, lalu tekan Kirim', 5000); return; }
+  const ok = await salinTeks(teks);
+  S.teksLine = teks;
+  modal(`
+    <h2>${ok ? '✓ Pesan sudah disalin' : 'Salin pesan ini'}</h2>
+    <p class="muted">LINE untuk laptop/PC tidak bisa dibuka langsung dari browser dengan pesan terisi. Caranya:</p>
+    <ol class="muted" style="padding-left:18px;line-height:1.8;margin:8px 0">
+      <li>Buka aplikasi <b>LINE</b> di PC (tombol di bawah, atau dari menu Start / Dock).</li>
+      <li>Pilih <b>grup kantor</b>.</li>
+      <li>Klik kolom ketik, tekan <b>Ctrl + V</b> (Mac: <b>⌘ + V</b>), lalu <b>Enter</b>.</li>
+    </ol>
+    <pre class="pratinjau">${esc(teks)}</pre>
+    <a class="btn line-btn" href="line://" style="text-decoration:none"><span class="line-ic">LINE</span> Buka aplikasi LINE</a>
+    <button class="btn ghost" style="margin-top:10px" onclick="salinTeks(S.teksLine).then(ok => toast(ok ? 'Pesan disalin' : 'Gagal menyalin — blok teksnya lalu salin manual'))">Salin lagi</button>
+    <button class="btn ghost" style="margin-top:10px" onclick="closeModal()">Selesai</button>`);
+}
 async function laporkan(id, jenis){
   const r = D.absen.find(x => x.id === id); if (!r) return;
-  const web = 'https://line.me/R/share?text=' + encodeURIComponent(teksLapor(r, jenis));
-  if (/Android/i.test(navigator.userAgent)) {
-    // langsung ke aplikasi LINE di Android
-    location.href = 'intent://line.me/R/share?text=' + encodeURIComponent(teksLapor(r, jenis)) +
-      '#Intent;scheme=https;package=jp.naver.line.android;S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
-  } else {
-    const w = window.open(web, '_blank'); if (!w) location.href = web;
-  }
   closeModal();
-  toast('Pilih grup kantor di LINE, lalu tekan Kirim', 5000);
+  await bagikanLine(teksLapor(r, jenis));
   try {
     const baru = await DB.lapor(id, jenis);
     const i = D.absen.findIndex(x => x.id === id); if (i >= 0) D.absen[i] = baru;
@@ -625,9 +742,22 @@ async function laporkan(id, jenis){
 }
 
 // buka link luar (LINE, dll.) — di aplikasi Android diteruskan ke aplikasinya
-function bukaLuar(url){
+function bukaLuar(url, langsung){
   url = String(url || '').trim(); if (!url || /^(javascript|data|vbscript):/i.test(url)) return;
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  if (!langsung && !DI_HP && /^https?:\/\/(line\.me|lin\.ee)\//i.test(url)) {
+    S.urlLine = url;
+    return modal(`
+      <h2>Buka di LINE</h2>
+      <p class="muted">Di laptop/PC, link LINE menampilkan <b>kode QR</b> (bukan langsung membuka aplikasi). Pilih salah satu:</p>
+      <ol class="muted" style="padding-left:18px;line-height:1.8;margin:8px 0">
+        <li><b>Paling mudah:</b> buka link, lalu scan kode QR-nya dengan aplikasi LINE di HP.</li>
+        <li>Atau buka aplikasi LINE di PC dan cari grup / kontak kantor secara manual.</li>
+      </ol>
+      <button class="btn line-btn" onclick="bukaLuar(S.urlLine, true);closeModal()"><span class="line-ic">LINE</span> Buka link (kode QR)</button>
+      <a class="btn ghost" href="line://" style="margin-top:10px;text-decoration:none">Buka aplikasi LINE di PC</a>
+      <button class="btn ghost" style="margin-top:10px" onclick="closeModal()">Tutup</button>`);
+  }
   const w = window.open(url, '_blank');
   if (w) { try { w.opener = null; } catch (e) {} } else location.href = url;
 }

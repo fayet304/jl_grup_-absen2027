@@ -18,6 +18,7 @@ function pageKaryawan(){
 function kAkun(){
   const tunggu = D.users.filter(u => u.menunggu).sort((a, b) => (a.dibuat || '') < (b.dibuat || '') ? -1 : 1);
   $('#sub').innerHTML = `
+    <div id="kartuReset"></div>
     <div class="card" id="kartuDaftar"><h2>Pendaftaran akun oleh karyawan</h2><div class="muted">Memuat…</div></div>
     ${tunggu.length ? `<div class="card"><h2>Menunggu persetujuan ${badge(tunggu.length, 'b-warn')}</h2><div class="list">
       ${tunggu.map(u => `<div class="item">${avatar(u, true)}
@@ -33,6 +34,31 @@ function kAkun(){
     <div class="card"><div class="list" id="listAkun"></div></div>`;
   listAkun();
   muatKodeDaftar();
+  muatReset();
+}
+/* ---- permintaan reset sandi dari halaman login ---- */
+let RESET = [];
+async function muatReset(){
+  try { RESET = await DB.resetDaftar() || []; } catch (e) { RESET = []; return; }
+  const el = $('#kartuReset'); if (!el) return;
+  if (!RESET.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="card"><h2>Permintaan reset sandi ${badge(RESET.length, 'b-warn')}</h2>
+    <p class="muted">Pastikan yang meminta memang karyawan tersebut, lalu kirim kodenya ke grup LINE. Kode berlaku 15 menit sejak diminta.</p>
+    <div class="list">${RESET.map((r, i) => `<div class="item">
+      <div class="grow"><div class="name">${esc(r.nama)} <span class="sub">@${esc(r.username)} · ${esc(r.divisi)}</span></div>
+        <div class="sub">${r.mode === 'bot' ? 'Kode sudah dikirim bot ke grup LINE' : `Kode: <b style="font-size:16px;letter-spacing:2px;color:var(--ink)">${esc(r.kode)}</b>`} · berlaku sampai ${hm(new Date(r.exp))}</div></div>
+      <div class="acts">
+        ${r.mode !== 'bot' ? `<button class="btn sm line-btn" style="margin:0" onclick="kirimKodeReset(${i})"><span class="line-ic">LINE</span> Kirim</button>` : ''}
+        <button class="btn ghost sm danger-t" onclick="hapusReset('${esc(r.id)}')">Hapus</button></div>
+    </div>`).join('')}</div></div>`;
+}
+function kirimKodeReset(i){
+  const r = RESET[i]; if (!r) return;
+  bagikanLine('🔑 Kode reset sandi untuk @' + r.username + ' (' + r.nama + '): ' + r.kode + '\nBerlaku sampai jam ' + hm(new Date(r.exp)) + '. Masukkan di halaman "Reset sandi" aplikasi.');
+}
+async function hapusReset(id){
+  if (!confirm('Hapus permintaan reset sandi ini? Kodenya tidak bisa dipakai lagi.')) return;
+  await DB.resetHapus(id); toast('Permintaan dihapus'); muatReset();
 }
 /* ---- kode pendaftaran ---- */
 async function muatKodeDaftar(){
