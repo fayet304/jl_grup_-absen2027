@@ -267,12 +267,12 @@ async function pakaiLokasiSaya(){
   catch (e) { toast(e.message); }
 }
 async function simpanAtur(){
-  await simpanSetting({
+  await simpanSetting(Object.assign({}, D.settings, {
     namaUsaha: $('#gNama').value.trim() || 'JL GRUP',
     wajibSelfie: $('#gSelfie').checked, wajibLokasi: $('#gLok').checked,
     kantorLat: $('#gLat').value.trim(), kantorLng: $('#gLng').value.trim(), radius: Math.max(0, Number($('#gRad').value) || 0),
     ipCek: $('#gIpCek').checked, ipGlobal: $('#gIpList').value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean)
-  });
+  }));
   toast('Pengaturan disimpan'); render();
 }
 async function resetSemua(){

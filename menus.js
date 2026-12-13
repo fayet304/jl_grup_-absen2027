@@ -9,7 +9,7 @@
    Mau menyembunyikan menu? Cukup hapus namanya dari daftar.
    ===================================================================== */
 
-const VERSI = '5';
+const VERSI = '7';
 
 // Link Web App Google Apps Script (dari Deploy → Web app → URL, berakhiran /exec).
 // Kosongkan ('') untuk mode coba: data hanya tersimpan di HP masing-masing.
@@ -22,5 +22,6 @@ const DAFTAR_MENU = [
   'menu-dashboard.js',
   'menu-absensi.js',
   'menu-karyawan.js',
+  'menu-admin.js',
   'menu-kasir.js',
 ];
