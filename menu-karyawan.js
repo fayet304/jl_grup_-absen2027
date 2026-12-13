@@ -396,6 +396,7 @@ function kIP(){
     <div class="card"><h2>Pembatasan IP</h2>
       <p class="muted">Kalau aktif, absen hanya bisa dari jaringan dengan IP terdaftar (mis. WiFi kantor). IP khusus per orang diatur di form Akun dan menggantikan daftar ini.</p>
       <label class="check"><input type="checkbox" id="gIpCek" ${s.ipCek ? 'checked' : ''}> Aktifkan cek IP saat absen</label>
+      <label class="check"><input type="checkbox" id="gIpLogin" ${s.ipLogin ? 'checked' : ''}> Wajib IP terdaftar saat login (akun Master tetap bisa login dari mana saja)</label>
       <label>Daftar IP yang diizinkan (satu per baris)</label>
       <textarea id="gIpList" placeholder="103.12.34.56">${esc((s.ipGlobal || []).join('\n'))}</textarea>
       <button class="btn ghost" style="margin-top:10px" onclick="deteksiIP()">🌐 Tambahkan IP jaringan saya sekarang</button>
@@ -433,9 +434,12 @@ async function simpanAtur(){
     namaUsaha: $('#gNama').value.trim() || 'JL GRUP',
     wajibSelfie: $('#gSelfie').checked, wajibLokasi: $('#gLok').checked,
     kantorLat: $('#gLat').value.trim(), kantorLng: $('#gLng').value.trim(), radius: Math.max(0, Number($('#gRad').value) || 0),
-    ipCek: $('#gIpCek').checked, ipGlobal: $('#gIpList').value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean)
+    ipCek: $('#gIpCek').checked, ipLogin: $('#gIpLogin').checked, ipGlobal: $('#gIpList').value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean)
   }));
-  toast('Pengaturan disimpan'); render();
+  const st = D.settings;
+  if (st.ipLogin && !(st.ipGlobal || []).length && !D.users.some(u => (u.ipList || []).length))
+    toast('Pengaturan disimpan. Catatan: daftar IP masih kosong, jadi login belum dibatasi.', 6000);
+  else toast('Pengaturan disimpan'); render();
 }
 async function resetSemua(){
   if (!confirm('Yakin hapus SEMUA data (akun, absen, izin, pengaturan) di browser ini?')) return;

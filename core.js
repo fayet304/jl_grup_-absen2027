@@ -170,7 +170,7 @@ async function api(action, data = {}){
 }
 const DB_ONLINE = {
   info:         ()          => api('info'),
-  login:        (username, pass) => api('login', { username, pass }),
+  login:        (username, pass, ip) => api('login', { username, pass, ip }),
   logout:       ()          => api('logout').catch(() => {}),
   all:          ()          => api('all'),
   put:          (col, obj)  => api('put', { col, obj }),
@@ -766,7 +766,12 @@ async function doLogin(e){
   const u = $('#lgU').value.trim().toLowerCase(), p = $('#lgP').value, btn = $('#lgBtn');
   btn.disabled = true; btn.textContent = 'Memeriksa…';
   try {
-    const r = await DB.login(u, await hash(p));
+    let ip = '';
+    if (S.infoLogin && S.infoLogin.ipLogin) {
+      btn.textContent = 'Mengecek jaringan…';
+      try { ip = await ambilIP(); } catch (er) { throw new Error('Jaringan tidak bisa dicek. Pastikan internet aktif lalu coba lagi.'); }
+    }
+    const r = await DB.login(u, await hash(p), ip);
     S.session = { token: r.token, userId: r.userId }; LS.set(P + 'session', S.session);
     S.page = 'dashboard'; S.sub = {}; D = null;
     render(true);
