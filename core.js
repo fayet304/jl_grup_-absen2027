@@ -456,7 +456,6 @@ async function renderLogin(){
         <button class="btn" id="lgBtn" style="margin-top:18px">Masuk</button>
       </form>
       ${err ? `<div class="note" style="margin:16px 0 0">${esc(err)}</div>` : ''}
-      ${info.passAwal ? `<div class="note" style="margin:16px 0 0">Akun awal: <b>admin</b> / <b>admin123</b>. Segera ganti password lewat tombol profil di pojok kanan atas.</div>` : ''}
       ${ONLINE ? '' : `<p class="muted" style="margin-top:14px;text-align:center">Mode coba (belum tersambung database)</p>`}
     </div></div>`;
 }
