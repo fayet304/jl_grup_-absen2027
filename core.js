@@ -86,6 +86,12 @@ const DB_LOKAL = {
     u.nama = d.nama; u.telp = d.telp; LS.set(P + 'users', a);
     return u;
   },
+  async lapor(id, jenis){
+    const a = LS.get(P + 'absen', []), r = a.find(x => x.id === id);
+    if (!r || !r[jenis]) throw new Error('Data absen tidak ditemukan');
+    if (!r[jenis].lapor) { r[jenis].lapor = new Date().toISOString(); LS.set(P + 'absen', a); }
+    return r;
+  },
   async line(){ throw new Error('Notifikasi LINE hanya bisa dipakai setelah tersambung ke database online'); },
   async resetAll(){ try{ Object.keys(localStorage).filter(k => k.startsWith(P)).forEach(k => localStorage.removeItem(k)); }catch(e){} }
 };
@@ -139,7 +145,8 @@ const DB_ONLINE = {
   saveSettings: s           => api('saveSettings', { data: s }),
   saveRoles:    r           => api('saveRoles', { data: r }),
   profil:       d           => api('profil', { data: d }),
-  line:         (aksi, d)   => api(aksi, { data: d || {} }),          // lineInfo, lineSave, lineTangkap, lineLepas, lineTes
+  line:         (aksi, d)   => api(aksi, { data: d || {} }),
+  lapor:        (id, jenis) => api('lapor', { id, jenis }),          // lineInfo, lineSave, lineTangkap, lineLepas, lineTes
   async resetAll(){ throw new Error('Mode online: data dihapus langsung dari Google Sheets'); }
 };
 const DB = ONLINE ? DB_ONLINE : DB_LOKAL;
@@ -476,6 +483,64 @@ async function renderLogin(){
       ${ONLINE ? '' : `<p class="muted" style="margin-top:14px;text-align:center">Mode coba (belum tersambung database)</p>`}
     </div></div>`;
 }
+/* ---------- lapor ke grup LINE (dikirim oleh akun LINE karyawan sendiri) ---------- */
+const pakaiLapor = () => D && D.settings.laporLine !== false;
+function perluLapor(r, jenis){
+  if (!pakaiLapor() || !r || !r[jenis]) return false;
+  return jenis === 'masuk' ? !!r.masuk.terlambat : Number(r.pulang.cepat) > 0;
+}
+function teksLapor(r, jenis){
+  const u = D.users.find(x => x.id === r.userId) || ME || {};
+  const dv = divOf(u), sh = D.shifts.find(x => x.id === r.shiftId);
+  const baris = [
+    jenis === 'masuk' ? '⚠️ ABSEN TERLAMBAT' : '⏰ PULANG CEPAT',
+    'Nama: ' + (r.nama || u.nama) + (dv ? ' (' + dv.nama + ')' : ''),
+    'Shift: ' + (sh ? sh.nama + ' ' + sh.masuk + '–' + sh.pulang : (r.shiftNama || '-')),
+    'Tanggal: ' + fmtTgl(r.tanggal),
+    jenis === 'masuk' ? 'Masuk: ' + r.masuk.jam + ' (terlambat ' + (r.masuk.telat || 0) + ' menit)'
+                      : 'Pulang: ' + r.pulang.jam + ' (' + r.pulang.cepat + ' menit sebelum jam pulang)',
+    '— dikirim dari aplikasi absensi ' + D.settings.namaUsaha
+  ];
+  return baris.join('\n');
+}
+function badgeLapor(r){
+  if (!r) return '';
+  const js = ['masuk', 'pulang'].filter(j => perluLapor(r, j));
+  if (!js.length) return '';
+  return js.every(j => r[j].lapor) ? badge('✓ Lapor LINE', 'b-ok') : badge('Belum lapor LINE', 'b-bad');
+}
+function tawarLapor(id, jenis){
+  const r = D.absen.find(x => x.id === id); if (!r) return;
+  const grup = D.settings.lineGrupLapor;
+  document.querySelectorAll('.toast').forEach(t => t.remove());     // jangan menutupi tombol
+  modal(`
+    <p style="color:var(--ok);font-weight:600;margin-bottom:6px">✓ Absen ${jenis === 'masuk' ? 'hadir' : 'pulang'} tercatat jam ${esc(r[jenis].jam)}</p>
+    <h2>${jenis === 'masuk' ? 'Kamu absen terlambat' : 'Kamu pulang lebih cepat'}</h2>
+    <p class="muted">Laporkan ke grup LINE kantor. Pesan di bawah sudah terisi otomatis — tinggal pilih grup lalu tekan Kirim di LINE.</p>
+    <pre class="pratinjau">${esc(teksLapor(r, jenis))}</pre>
+    <button class="btn line-btn" onclick="laporkan('${id}','${jenis}')"><span class="line-ic">LINE</span> Laporkan ke grup LINE</button>
+    ${grup ? `<button class="btn ghost" style="margin-top:10px" onclick="bukaLuar('${esc(grup)}')">Belum masuk grup? Gabung dulu</button>` : ''}
+    <button class="btn ghost" style="margin-top:10px" onclick="closeModal()">Nanti saja</button>`);
+}
+async function laporkan(id, jenis){
+  const r = D.absen.find(x => x.id === id); if (!r) return;
+  const web = 'https://line.me/R/share?text=' + encodeURIComponent(teksLapor(r, jenis));
+  if (/Android/i.test(navigator.userAgent)) {
+    // langsung ke aplikasi LINE di Android
+    location.href = 'intent://line.me/R/share?text=' + encodeURIComponent(teksLapor(r, jenis)) +
+      '#Intent;scheme=https;package=jp.naver.line.android;S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
+  } else {
+    const w = window.open(web, '_blank'); if (!w) location.href = web;
+  }
+  closeModal();
+  toast('Pilih grup kantor di LINE, lalu tekan Kirim', 5000);
+  try {
+    const baru = await DB.lapor(id, jenis);
+    const i = D.absen.findIndex(x => x.id === id); if (i >= 0) D.absen[i] = baru;
+  } catch (e) { r[jenis].lapor = new Date().toISOString(); }   // server lama: cukup ditandai di HP ini
+  if (S.page === 'absensi') render();
+}
+
 // buka link luar (LINE, dll.) — di aplikasi Android diteruskan ke aplikasinya
 function bukaLuar(url){
   url = String(url || '').trim(); if (!url) return;

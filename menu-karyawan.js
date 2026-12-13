@@ -235,7 +235,14 @@ async function kLine(){
       <input id="lnKontak" value="${esc(s.lineKontak || '')}" placeholder="https://line.me/R/ti/g/..." inputmode="url" autocapitalize="none" spellcheck="false">
       <button class="btn" style="margin-top:12px" onclick="simpanKontakLine()">Simpan link</button>
     </div>
-    <div class="card" id="lnNotif"><h2>Notifikasi ke grup LINE</h2><div class="muted">${ONLINE ? 'Memuat…' : 'Hanya bisa dipakai setelah tersambung ke database online.'}</div></div>`;
+    <div class="card"><h2>Karyawan melapor ke grup LINE ${s.laporLine !== false ? badge('Aktif', 'b-ok') : badge('Nonaktif')}</h2>
+      <p class="muted">Saat karyawan absen <b>terlambat</b> atau <b>pulang cepat</b>, muncul tombol "Laporkan ke grup LINE". LINE di HP karyawan terbuka dengan pesan yang sudah terisi; karyawan memilih grup kantor lalu menekan Kirim. Gratis, tanpa bot. Dashboard menampilkan siapa yang sudah / belum melapor.</p>
+      <label class="check"><input type="checkbox" id="lpAktif" ${s.laporLine !== false ? 'checked' : ''}> Minta karyawan melapor ke grup LINE</label>
+      <label>Link undangan grup laporan (opsional — untuk karyawan yang belum masuk grup)</label>
+      <input id="lpGrup" value="${esc(s.lineGrupLapor || '')}" placeholder="https://line.me/R/ti/g/..." inputmode="url" autocapitalize="none" spellcheck="false">
+      <button class="btn" style="margin-top:12px" onclick="simpanLapor()">Simpan</button>
+    </div>
+    <div class="card" id="lnNotif"><h2>Notifikasi otomatis lewat bot (opsional)</h2><div class="muted">${ONLINE ? 'Memuat…' : 'Hanya bisa dipakai setelah tersambung ke database online.'}</div></div>`;
   if (!ONLINE) return;
   try { LINE_INFO = await DB.line('lineInfo'); } catch (e) { $('#lnNotif').innerHTML = `<h2>Notifikasi ke grup LINE</h2><div class="note">${esc(e.message)}${/Aksi tidak dikenal/.test(e.message) ? ' — pasang Code.gs terbaru di Apps Script dulu.' : ''}</div>`; return; }
   tampilLine();
@@ -244,7 +251,7 @@ function tampilLine(){
   const L = LINE_INFO;
   const status = !L.adaToken ? badge('Belum ada token', 'b-warn') : !L.grup ? badge('Grup belum terhubung', 'b-warn') : L.aktif ? badge('Aktif', 'b-ok') : badge('Nonaktif');
   $('#lnNotif').innerHTML = `
-    <h2>Notifikasi ke grup LINE ${status}</h2>
+    <h2>Notifikasi otomatis lewat bot (opsional) ${status}</h2>
     <p class="muted">Pesan otomatis dikirim ke grup saat ada karyawan absen <b>terlambat</b> atau <b>pulang cepat</b>.</p>
     <div class="note" style="margin-top:10px">LINE menghitung kuota per anggota grup: 1 notifikasi ke grup berisi 20 orang = 20 pesan. Kuota gratis per bulan terbatas, jadi sebaiknya pakai grup kecil khusus atasan.</div>
     <label>Channel access token (dari LINE Developers)</label>
@@ -280,6 +287,12 @@ async function simpanKontakLine(){
   if (v && !/^(https?:\/\/)?(line\.me|lin\.ee|liff\.line\.me)\//i.test(v) && !confirm('Link ini bukan link LINE. Tetap simpan?')) return;
   await simpanSetting(Object.assign({}, D.settings, { lineKontak: v }));
   toast(v ? 'Link LINE disimpan — muncul di halaman login' : 'Tombol LINE di halaman login dihapus');
+}
+async function simpanLapor(){
+  const grup = $('#lpGrup').value.trim();
+  if (grup && !/^(https?:\/\/)?(line\.me|lin\.ee)\//i.test(grup) && !confirm('Link ini bukan link LINE. Tetap simpan?')) return;
+  await simpanSetting(Object.assign({}, D.settings, { laporLine: $('#lpAktif').checked, lineGrupLapor: grup }));
+  toast('Pengaturan laporan LINE disimpan'); render();
 }
 async function simpanLine(){
   const d = { token: $('#lnToken').value.trim(), aktif: $('#lnAktif').checked, telat: $('#lnTelat').checked, cepat: $('#lnCepat').checked };

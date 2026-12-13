@@ -196,3 +196,4 @@
   /* tombol LINE */
   .line-btn{margin-top:14px;background:linear-gradient(135deg,#06c755,#05a847);box-shadow:0 6px 18px rgba(6,199,85,.3), inset 0 1px 0 rgba(255,255,255,.2);font-size:14px}
   .line-ic{background:#fff;color:#06c755;font-weight:800;font-size:10.5px;padding:2px 6px;border-radius:6px;letter-spacing:.3px}
+  .pratinjau{white-space:pre-wrap;font-family:inherit;font-size:13.5px;background:var(--gray-bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}

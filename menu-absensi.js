@@ -30,6 +30,9 @@ function absHadir(){
         <div><span>Masuk</span><b>${rec ? rec.masuk.jam : '--:--'}</b>${rec ? badge(rec.masuk.status, rec.masuk.terlambat ? 'b-warn' : 'b-ok') : ''}</div>
         <div><span>Pulang</span><b>${rec?.pulang ? rec.pulang.jam : '--:--'}</b>${rec?.pulang ? badge(rec.pulang.status, rec.pulang.cepat ? 'b-warn' : 'b-ok') : ''}</div>
       </div>
+      ${rec ? ['masuk', 'pulang'].filter(j => perluLapor(rec, j) && !rec[j].lapor).map(j => `
+        <div class="note" style="margin:0 0 12px">${j === 'masuk' ? 'Kamu absen terlambat' : 'Kamu pulang lebih cepat'} dan belum melapor ke grup LINE.
+          <button class="btn line-btn" style="margin-top:8px" onclick="tawarLapor('${rec.id}','${j}')"><span class="line-ic">LINE</span> Laporkan ke grup</button></div>`).join('') : ''}
       ${done ? `<button class="btn" disabled>Absen hari ini selesai ✓</button>`
         : open ? `<button class="btn" onclick="bukaAbsen('pulang')">Absen Pulang</button>`
         : `<button class="btn" onclick="bukaAbsen('masuk')">Absen Hadir</button>`}
@@ -104,6 +107,7 @@ async function kirimAbsen(){
   const now = new Date(), L = cx.lokasi;
   const info = { waktu: now.toISOString(), jam: hm(now), foto, lat: L?.lat ?? null, lng: L?.lng ?? null, akurasi: L?.akurasi ?? null, jarak: L?.jarak ?? null, ip: cx.ip || null };
   const btn = $('#btnKirim'); btn.disabled = true;
+  let tersimpan = null;
   try {
     if (cx.jenis === 'masuk') {
       const sh = shiftOf(ME);
@@ -119,7 +123,7 @@ async function kirimAbsen(){
       const dur = sh ? (((toMin(sh.pulang) - toMin(sh.masuk)) + 1440) % 1440 || 1440) : 0;
       const terlambat = !!sh && telat > Number(sh.toleransi || 0);
       Object.assign(info, { telat: Math.max(0, telat), terlambat, status: terlambat ? `Terlambat ${telat} mnt` : 'Tepat waktu' });
-      await simpan('absen', { id: uid(), userId: ME.id, nama: ME.nama, tanggal: tgl, shiftId: sh?.id || null, shiftNama: sh?.nama || '-',
+      tersimpan = await simpan('absen', { id: uid(), userId: ME.id, nama: ME.nama, tanggal: tgl, shiftId: sh?.id || null, shiftNama: sh?.nama || '-',
         shiftStart: start.toISOString(), shiftEnd: sh ? new Date(start.getTime() + dur * 60000).toISOString() : null, masuk: info, pulang: null });
     } else {
       const rec = openRec(ME.id);
@@ -127,12 +131,13 @@ async function kirimAbsen(){
       if (activeBreak(ME.id)) throw new Error('Selesaikan dulu izin keluar kamu');
       const cepat = rec.shiftEnd ? Math.round((new Date(rec.shiftEnd) - now) / 60000) : 0;
       Object.assign(info, { cepat: Math.max(0, cepat), status: cepat > 0 ? `Pulang cepat ${cepat} mnt` : 'Pulang' });
-      rec.pulang = info; await simpan('absen', rec);
+      rec.pulang = info; tersimpan = await simpan('absen', rec);
     }
   } catch (e) { btn.disabled = false; return toast(e.message); }
   closeModal();
   toast(`Absen ${cx.jenis === 'masuk' ? 'hadir' : 'pulang'} tercatat jam ${info.jam}`);
-  render();
+  await render();
+  if (tersimpan && perluLapor(tersimpan, cx.jenis)) tawarLapor(tersimpan.id, cx.jenis);   // terlambat / pulang cepat
 }
 
 /* ---- izin keluar sementara ---- */

@@ -83,7 +83,7 @@ function pageDashboard(){
             <div><div class="name">${esc(u.nama)}</div><div class="sub">${esc(divOf(u)?.nama || '-')} · ${esc(shiftOf(u)?.nama || 'tanpa shift')}</div></div></div></td>
           <td>${s.rec ? s.rec.masuk.jam : '–'}</td>
           <td>${s.rec?.pulang ? s.rec.pulang.jam : '–'}</td>
-          <td>${badge(s.label, s.cls)}</td></tr>`).join('') : `<tr><td colspan="4" class="empty">Belum ada karyawan. Tambahkan di menu Karyawan.</td></tr>`}
+          <td>${badge(s.label, s.cls)} ${badgeLapor(s.rec)}</td></tr>`).join('') : `<tr><td colspan="4" class="empty">Belum ada karyawan. Tambahkan di menu Karyawan.</td></tr>`}
       </table></div>
     </div>`;
 }
