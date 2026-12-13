@@ -89,16 +89,29 @@ function buangFotoLama(a){
 /* ---- mode online: Google Apps Script ---- */
 let sibuk = 0;
 function tandaSibuk(n){ sibuk = Math.max(0, sibuk + n); document.body.classList.toggle('sibuk', sibuk > 0); }
+const BACA_SAJA = ['all', 'info'];          // aman diulang otomatis kalau koneksi putus
+async function kirimApi(action, data, batasDetik){
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), batasDetik * 1000);
+  try {
+    return await fetch(String(API_URL).trim(), {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal,
+      body: JSON.stringify(Object.assign({ action, token: S.session && S.session.token }, data))
+    });
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Server terlalu lama merespons. Coba lagi.');
+    throw new Error('Tidak bisa terhubung ke server. Cek internet kamu.');
+  } finally { clearTimeout(tm); }
+}
 async function api(action, data = {}){
   tandaSibuk(1);
   try {
     let r;
-    try {
-      r = await fetch(String(API_URL).trim(), {
-        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({ action, token: S.session && S.session.token }, data))
-      });
-    } catch (e) { throw new Error('Tidak bisa terhubung ke server. Cek internet kamu.'); }
+    try { r = await kirimApi(action, data, 40); }
+    catch (e) {
+      if (!BACA_SAJA.includes(action)) throw e;
+      await new Promise(ok => setTimeout(ok, 1500));       // coba sekali lagi
+      r = await kirimApi(action, data, 40);
+    }
     let j;
     try { j = await r.json(); } catch (e) { throw new Error('Balasan server tidak dikenali. Cek API_URL di menus.js.'); }
     if (!j.ok) {
@@ -131,6 +144,10 @@ async function muatData(){
   o.rolesRaw = raw.roles || {};
   o.roles = gabungRole(o.rolesRaw);
   D = o; S.dimuat = Date.now();
+  if (raw.waktuServer) {
+    const selisih = Math.round(Math.abs(Date.now() - new Date(raw.waktuServer).getTime()) / 60000);
+    if (selisih > 5 && !S.peringatanJam) { S.peringatanJam = true; setTimeout(() => toast(`Jam HP kamu beda ${selisih} menit dari server. Atur jam HP ke otomatis supaya bisa absen.`, 7000), 800); }
+  }
 }
 function gabungRole(r){
   const out = {};
@@ -319,15 +336,15 @@ const ipAllowedFor = u => (u.ipList && u.ipList.length) ? u.ipList : (D.settings
 // Dipanggil dari index.html: muat semua file menu dulu, lalu jalankan aplikasi
 async function mulai(){
   const versi = typeof VERSI !== 'undefined' ? VERSI : '1';
-  for (const f of (typeof DAFTAR_MENU !== 'undefined' ? DAFTAR_MENU : [])) {
-    await new Promise(res => {
-      const sc = document.createElement('script');
-      sc.src = f + '?v=' + versi;
-      sc.onload = res;
-      sc.onerror = () => { console.error('Gagal memuat ' + f); toast('File ' + f + ' tidak ditemukan'); res(); };
-      document.body.appendChild(sc);
-    });
-  }
+  const files = typeof DAFTAR_MENU !== 'undefined' ? DAFTAR_MENU : [];
+  // semua file menu diunduh bersamaan (lebih cepat), tetap dijalankan berurutan
+  await Promise.all(files.map(f => new Promise(res => {
+    const sc = document.createElement('script');
+    sc.src = f + '?v=' + versi; sc.async = false;
+    sc.onload = res;
+    sc.onerror = () => { console.error('Gagal memuat ' + f); toast('File ' + f + ' tidak ditemukan'); res(); };
+    document.body.appendChild(sc);
+  })));
   if (!ONLINE) await seedLokal();
   render(true);
 }
