@@ -64,7 +64,7 @@ async function hapusReset(id){
 async function muatKodeDaftar(){
   let c = {};
   try { c = await DB.daftarGet() || {}; }
-  catch (e) { $('#kartuDaftar').innerHTML = `<h2>Pendaftaran akun oleh karyawan</h2><div class="note">${esc(e.message)}${/Aksi tidak dikenal/.test(e.message) ? ' — pasang Code.gs terbaru di Apps Script dulu.' : ''}</div>`; return; }
+  catch (e) { if (!$('#kartuDaftar')) return; $('#kartuDaftar').innerHTML = `<h2>Pendaftaran akun oleh karyawan</h2><div class="note">${esc(e.message)}${/Aksi tidak dikenal/.test(e.message) ? ' — pasang Code.gs terbaru di Apps Script dulu.' : ''}</div>`; return; }
   if (!$('#kartuDaftar')) return;
   $('#kartuDaftar').innerHTML = `
     <h2>Pendaftaran akun oleh karyawan ${c.aktif && c.kode ? badge('Dibuka', 'b-ok') : badge('Ditutup')}</h2>
@@ -324,11 +324,12 @@ async function kLine(){
     </div>
     <div class="card" id="lnNotif"><h2>Notifikasi otomatis lewat bot (opsional)</h2><div class="muted">${ONLINE ? 'Memuat…' : 'Hanya bisa dipakai setelah tersambung ke database online.'}</div></div>`;
   if (!ONLINE) return;
-  try { LINE_INFO = await DB.line('lineInfo'); } catch (e) { $('#lnNotif').innerHTML = `<h2>Notifikasi ke grup LINE</h2><div class="note">${esc(e.message)}${/Aksi tidak dikenal/.test(e.message) ? ' — pasang Code.gs terbaru di Apps Script dulu.' : ''}</div>`; return; }
+  try { LINE_INFO = await DB.line('lineInfo'); } catch (e) { if (!$('#lnNotif')) return; $('#lnNotif').innerHTML = `<h2>Notifikasi ke grup LINE</h2><div class="note">${esc(e.message)}${/Aksi tidak dikenal/.test(e.message) ? ' — pasang Code.gs terbaru di Apps Script dulu.' : ''}</div>`; return; }
   tampilLine();
 }
 function tampilLine(){
   const L = LINE_INFO;
+  if (!L || !$('#lnNotif')) return;                 // sudah pindah tab sebelum data LINE selesai dimuat
   const status = !L.adaToken ? badge('Belum ada token', 'b-warn') : !L.grup ? badge('Grup belum terhubung', 'b-warn') : L.aktif ? badge('Aktif', 'b-ok') : badge('Nonaktif');
   $('#lnNotif').innerHTML = `
     <h2>Notifikasi otomatis lewat bot (opsional) ${status}</h2>

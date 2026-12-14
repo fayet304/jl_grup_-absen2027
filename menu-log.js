@@ -34,7 +34,7 @@ async function pageLog(){
   if (!S.logData || Date.now() - S.logData.t > 60000) {
     $('#main').innerHTML = '<div class="card empty">Memuat catatan log…</div>';
     try { S.logData = { t: Date.now(), isi: await DB.logGet() }; }
-    catch (e) { $('#main').innerHTML = `<div class="card empty">${esc(e.message)}<br><br><button class="btn ghost sm" onclick="S.logData=null;render()">Coba lagi</button></div>`; return; }
+    catch (e) { if (S.page !== 'log') return; $('#main').innerHTML = `<div class="card empty">${esc(e.message)}<br><br><button class="btn ghost sm" onclick="S.logData=null;render()">Coba lagi</button></div>`; return; }
     if (S.page !== 'log') return;
   }
   const g = LOG_GRUP.find(x => x[0] === f.grup) || LOG_GRUP[0], q = f.q.trim().toLowerCase();
