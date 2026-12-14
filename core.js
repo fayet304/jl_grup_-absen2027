@@ -568,6 +568,7 @@ async function renderLogin(){
           <a href="#" onclick="S.layarLogin='daftar';renderDaftar();return false" style="font-weight:600">Daftar di sini</a></p>` : ''}
       ${info.lineKontak ? `<button type="button" class="btn line-btn" data-url="${esc(info.lineKontak)}" onclick="bukaLuar(this.dataset.url)">
           <span class="line-ic">LINE</span> Lupa username / password? Hubungi kami</button>` : ''}
+      ${tombolPasangIos()}
       ${err ? `<div class="note" style="margin:16px 0 0">${esc(err)}</div>` : ''}
       ${ONLINE ? '' : `<p class="muted" style="margin-top:14px;text-align:center">Mode coba (belum tersambung database)</p>`}
     </div></div>`;
@@ -738,6 +739,36 @@ function tawarLapor(id, jenis){
 // HP: langsung membuka aplikasi LINE dengan pesan terisi.
 // Laptop/PC: LINE untuk PC tidak mendukung link "share", jadi pesan disalin otomatis lalu tinggal ditempel.
 const DI_HP = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+/* ---------- iPhone / iPad: pasang ke layar utama ---------- */
+const DI_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const SUDAH_TERPASANG = !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
+const IOS_BROWSER_LAIN = DI_IOS && /CriOS|FxiOS|EdgiOS|OPiOS|Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
+const perluPasangIos = () => DI_IOS && !SUDAH_TERPASANG;
+const IKON_BAGIKAN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;vertical-align:-3px"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>';
+const IKON_TAMBAH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:18px;height:18px;vertical-align:-3px"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>';
+function panduanIos(){
+  const lain = IOS_BROWSER_LAIN;
+  modal(`<div style="text-align:center;margin-bottom:6px"><img src="apple-touch-icon.png" alt="" style="width:64px;height:64px;border-radius:15px;box-shadow:0 8px 20px rgba(0,0,0,.4)"></div>
+    <h2 style="text-align:center;margin-bottom:4px">Pasang di iPhone / iPad</h2>
+    <p class="muted" style="text-align:center;margin-bottom:14px">Aplikasi akan muncul di layar utama dan terbuka layar penuh, tanpa App Store.</p>
+    ${lain ? `<div class="note">Kamu sedang membuka lewat aplikasi lain (bukan Safari). Salin alamat ini lalu buka di <b>Safari</b> dulu:
+      <div style="display:flex;gap:8px;margin-top:8px"><input readonly value="${esc(location.origin + location.pathname)}" style="font-size:16px">
+      <button class="btn sm" style="flex:none" onclick="salinTeks('${esc(location.origin + location.pathname)}').then(()=>toast('Alamat disalin'))">Salin</button></div></div>` : ''}
+    <ol class="langkah">
+      <li>Buka web ini di <b>Safari</b>.</li>
+      <li>Ketuk tombol <b>Bagikan</b> ${IKON_BAGIKAN} (di bawah layar iPhone, atau kanan atas di iPad).</li>
+      <li>Gulir ke bawah, pilih <b>Tambahkan ke Layar Utama</b> ${IKON_TAMBAH}.</li>
+      <li>Ketuk <b>Tambah</b> di kanan atas.</li>
+      <li>Buka aplikasi <b>JL GRUP</b> dari layar utama, lalu login sekali lagi.</li>
+    </ol>
+    <p class="muted" style="font-size:12.5px;margin-top:10px">Izinkan kamera & lokasi saat diminta, supaya bisa absen selfie.</p>
+    <button class="btn" style="margin-top:14px" onclick="closeModal()">Mengerti</button>
+    ${S.session ? '' : `<button class="btn ghost" style="margin-top:8px" onclick="LS.set(P+'tutupIos',1);closeModal();render()">Jangan tampilkan lagi</button>`}`);
+}
+function tombolPasangIos(){
+  if (!perluPasangIos() || LS.get(P + 'tutupIos', 0)) return '';
+  return `<button type="button" class="btn ghost pasang-ios" onclick="panduanIos()">${IKON_TAMBAH} Pasang di layar utama iPhone</button>`;
+}
 async function salinTeks(teks){
   try { await navigator.clipboard.writeText(teks); return true; }
   catch (e) {
@@ -837,7 +868,8 @@ function bukaProfil(){
     <div class="row" style="margin-top:16px">
       <button class="btn ghost" onclick="closeModal()">Tutup</button>
       <button class="btn" onclick="simpanProfil()">Simpan</button>
-    </div>`);
+    </div>
+    ${perluPasangIos() ? `<button class="btn ghost" style="margin-top:10px" onclick="panduanIos()">${IKON_TAMBAH} Pasang di layar utama iPhone</button>` : ''}`);
 }
 async function simpanProfil(){
   const nama = $('#pfNama').value.trim(); if (!nama) return toast('Nama wajib diisi');

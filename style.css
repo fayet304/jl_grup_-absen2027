@@ -234,3 +234,15 @@
     .h-item > .btn + .badge{margin-left:0}
   }
 
+  /* ---------- iPhone / iPad (dipasang di layar utama, layar penuh) ---------- */
+  header.top{padding-top:calc(14px + env(safe-area-inset-top));padding-left:max(16px, env(safe-area-inset-left));padding-right:max(16px, env(safe-area-inset-right))}
+  main{padding-left:max(16px, env(safe-area-inset-left));padding-right:max(16px, env(safe-area-inset-right))}
+  .login{padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom))}
+  .mode-coba + main, .body{-webkit-tap-highlight-color:transparent}
+  @media (min-width:900px){ .side{padding-top:calc(18px + env(safe-area-inset-top))} }
+  /* Safari iPhone memperbesar layar kalau huruf kotak isian < 16px */
+  @supports (-webkit-touch-callout: none){ input,select,textarea{font-size:16px} }
+  .pasang-ios{margin-top:12px;font-size:14px}
+  .langkah{padding-left:22px;display:flex;flex-direction:column;gap:9px;font-size:14.5px}
+  .langkah li::marker{color:var(--accent);font-weight:700}
+
