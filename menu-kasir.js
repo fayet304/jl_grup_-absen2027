@@ -1,7 +1,8 @@
 /* =====================================================================
    MENU KASIR
-   Sementara menampilkan layar terminal "sedang pembuatan fitur".
-   Saat fitur kasir siap, cukup ganti isi file ini.
+   - Penguji (Master + akun yang dicentang Master): Buku Koin versi uji → kasir-uji.js
+   - Karyawan lain: layar terminal "sedang pembuatan fitur" di bawah ini.
+   Saat Kasir siap dipakai semua, cukup buka untuk semua akun di pengaturan Kasir.
    ===================================================================== */
 daftarMenu({
   id: 'kasir', label: 'Kasir', icon: I.kasir, urutan: 40,
@@ -21,6 +22,11 @@ const KASIR_PROGRES = [
 let kasirTimer = null;
 
 function pageKasir(){
+  if (typeof bolehKasir === 'function' && bolehKasir()) { clearInterval(kasirTimer); return pageKasirUji(); }
+  pageKasirPerawatan();
+}
+
+function pageKasirPerawatan(){
   pasangCssKasir();
   $('#main').innerHTML = `
   <div class="crt-wrap">

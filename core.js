@@ -229,6 +229,7 @@ async function muatData(){
   KOLEKSI.forEach(c => o[c] = raw[c] || []);
   o.settings = Object.assign({}, DEF_SETTINGS, raw.settings || {});
   o.rolesRaw = raw.roles || {};
+  o.kasirUji = raw.kasirUji === true;                  // boleh membuka Kasir versi uji (diputuskan server)
   D = o; S.dimuat = Date.now();
   D.roles = gabungRole(o.rolesRaw);                    // setelah D terisi (perlu tahu versi role)
   if (raw.waktuServer) {
@@ -519,6 +520,8 @@ function renderGagal(msg){
 }
 function keluarPaksa(pesan){
   S.session = null; LS.del(P + 'session'); D = null; ME = null; closeModal();
+  if (typeof K !== 'undefined') K = null;                          // data kasir akun sebelumnya tidak boleh terbawa
+  S.kForm = S.kCfg = S.kCari = null;
   if (pesan) toast(pesan, 7000);
   IP_TERAKHIR = null;
   render();
