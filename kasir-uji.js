@@ -13,6 +13,9 @@ const K_JENIS = {
   koreksi: { label: 'Koreksi',  ket: 'penyesuaian selisih (+ / −)',     tanda: 0,  cls: 'k-koreksi' }
 };
 let K = null, K_WAKTU = 0;
+// Pratinjau: server belum memakai Code.gs versi Kasir → Master melihat tampilan dengan data contoh di HP ini saja
+let K_PRATINJAU = false;
+const KDB = () => K_PRATINJAU ? DB_LOKAL : DB;
 
 // ---- jalur data (online: Apps Script, mode coba: disimpan di HP ini) ----
 Object.assign(DB_ONLINE, {
@@ -24,6 +27,13 @@ Object.assign(DB_ONLINE, {
 Object.assign(DB_LOKAL, {
   async kasirAll(){
     const hari = today(), cfg = LS.get(P + 'kasirCfg', null) || { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n, saldoAwal: 0, mulai: hari })), penguji: [] };
+    if (ONLINE && !LS.get(P + 'kasirCfg', null)) {                // isi contoh untuk pratinjau: 150.000 − 50.000 + 500.000 = 600.000
+      cfg.situs[0].saldoAwal = 150000; LS.set(P + 'kasirCfg', cfg);
+      const w = new Date();
+      LS.set(P + 'kasirTrx', [['dp', -50000, 'contoh-01'], ['wd', 500000, 'contoh-02']].map(([j, e, pl], i) => ({ id: 'contoh' + i, tanggal: hari,
+        waktu: new Date(w.getTime() - (2 - i) * 600000).toISOString(), situsId: cfg.situs[0].id, situsNama: cfg.situs[0].nama, jenis: j,
+        nominal: Math.abs(e), efek: e, player: pl, catatan: 'data contoh', nama: ME.nama, userId: ME.id, diubah: '' })));
+    }
     const trx = LS.get(P + 'kasirTrx', []), basis = {};
     cfg.situs.forEach(x => basis[x.id] = { tanggal: x.mulai, saldo: Number(x.saldoAwal) || 0, mulai: x.mulai });
     return { cfg, basis, trx, hari, dari: '0000-00-00', boleh: { atur: peran(ME) === 'master', kelola: ['master', 'leader'].includes(peran(ME)) } };
@@ -44,8 +54,8 @@ Object.assign(DB_LOKAL, {
   async kasirAtur(d){ LS.set(P + 'kasirCfg', d); catatLokal('Ubah pengaturan kasir', ''); return d; }
 });
 
-// Siapa yang melihat Kasir versi uji (server juga memeriksa ulang)
-function bolehKasir(){ return !!(D && (D.kasirUji === true || (!ONLINE && peran(ME) === 'master'))); }
+// Siapa yang melihat Kasir versi uji: Master selalu, akun lain kalau dicentang (server juga memeriksa ulang)
+function bolehKasir(){ return !!(D && ME && (D.kasirUji === true || peran(ME) === 'master')); }
 
 const fmtKoin = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n || 0)).toLocaleString('id-ID');
 const fmtEfek = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n || 0)).toLocaleString('id-ID');
@@ -67,7 +77,12 @@ function rekapHari(sid, tgl){
 
 async function muatKasir(paksa){
   if (K && !paksa && Date.now() - K_WAKTU < 30000) return K;
-  K = await DB.kasirAll(); K_WAKTU = Date.now();
+  try { K = await DB.kasirAll(); K_PRATINJAU = false; }
+  catch (e) {
+    if (!(ONLINE && peran(ME) === 'master' && /Aksi tidak dikenal/.test(e.message))) throw e;
+    K_PRATINJAU = true; K = await DB_LOKAL.kasirAll();           // Code.gs di server belum versi Kasir
+  }
+  K_WAKTU = Date.now();
   if (!S.kSitus || !K.cfg.situs.some(x => x.id === S.kSitus)) S.kSitus = (K.cfg.situs[0] || {}).id;
   return K;
 }
@@ -80,7 +95,10 @@ async function pageKasirUji(){
   const tab = [['input', 'Input'], ['rekap', 'Rekap'], ['riwayat', 'Riwayat'], ...(K.boleh.atur ? [['atur', 'Pengaturan']] : [])];
   const t = tabs('kasir', tab);
   $('#main').innerHTML = `
-    <div class="k-uji">🧪 <b>MODE UJI</b> · hanya terlihat oleh penguji. Karyawan lain masih melihat layar maintenance.</div>
+    ${K_PRATINJAU ? `<div class="k-uji k-pratinjau-mode">👀 <b>PRATINJAU</b> · server belum memakai Code.gs versi Kasir. Yang tampil adalah
+      <b>data contoh</b> di perangkat ini saja, tidak tersimpan ke database. Pasang Code.gs baru (Deploy → New version) supaya Kasir memakai data asli.
+      <button class="btn ghost sm" style="margin-top:8px" onclick="kResetContoh()">Kembalikan data contoh</button></div>`
+      : `<div class="k-uji">🧪 <b>MODE UJI</b> · hanya terlihat oleh penguji. Karyawan lain masih melihat layar maintenance.</div>`}
     ${t.html}<div id="sub"></div>`;
   ({ input: kInput, rekap: kRekap, riwayat: kRiwayat, atur: K.boleh.atur ? kAtur : kInput })[t.cur]();
   tengahkanAktif();
@@ -161,7 +179,7 @@ async function kKirim(){
   if (!f.nominal) return toast('Isi nominal koin');
   const b = $('#kBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
   try {
-    const t = await DB.kasirPut({ situsId: S.kSitus, jenis: f.jenis, nominal: f.jenis === 'koreksi' ? f.nominal * (f.tanda < 0 ? -1 : 1) : f.nominal,
+    const t = await KDB().kasirPut({ situsId: S.kSitus, jenis: f.jenis, nominal: f.jenis === 'koreksi' ? f.nominal * (f.tanda < 0 ? -1 : 1) : f.nominal,
       player: (f.player || '').trim(), catatan: (f.catatan || '').trim() });
     K.trx.push(t);
     toast(`${K_JENIS[t.jenis].label} ${fmtKoin(Math.abs(t.efek))} tersimpan · sisa ${fmtKoin(koinSekarang(t.situsId))}`);
@@ -208,7 +226,7 @@ async function kSimpanUbah(id){
   if (!n) return toast('Nominal tidak valid');
   const b = $('#eBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
   try {
-    const baru = await DB.kasirPut({ id, situsId: $('#eSitus').value, jenis, nominal: n, tanggal: $('#eTgl') ? $('#eTgl').value : t.tanggal,
+    const baru = await KDB().kasirPut({ id, situsId: $('#eSitus').value, jenis, nominal: n, tanggal: $('#eTgl') ? $('#eTgl').value : t.tanggal,
       player: $('#ePlayer').value.trim(), catatan: $('#eCat').value.trim() });
     K.trx[K.trx.findIndex(x => x.id === id)] = baru;
     closeModal(); toast('Transaksi diubah'); render();
@@ -217,7 +235,7 @@ async function kSimpanUbah(id){
 async function kHapus(id){
   const t = K.trx.find(x => x.id === id); if (!t) return;
   if (!confirm(`Hapus ${K_JENIS[t.jenis].label} ${fmtKoin(Math.abs(t.efek))} (${t.situsNama})? Sisa koin akan dihitung ulang.`)) return;
-  try { await DB.kasirHapus(id); K.trx = K.trx.filter(x => x.id !== id); closeModal(); toast('Transaksi dihapus'); render(); }
+  try { await KDB().kasirHapus(id); K.trx = K.trx.filter(x => x.id !== id); closeModal(); toast('Transaksi dihapus'); render(); }
   catch (e) { toast(e.message); }
 }
 
@@ -344,6 +362,12 @@ async function kSimpanAtur(){
   if (!c.situs.length) return toast('Minimal satu situs');
   if (c.situs.some(x => !String(x.nama).trim())) return toast('Nama situs belum diisi');
   const b = $('#kAturBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
-  try { await DB.kasirAtur(c); S.kCfg = null; K = null; toast('Pengaturan kasir disimpan'); render(); }
+  try { await KDB().kasirAtur(c); S.kCfg = null; K = null; toast('Pengaturan kasir disimpan'); render(); }
   catch (e) { b.disabled = false; b.textContent = 'Simpan pengaturan'; toast(e.message); }
+}
+
+// pratinjau: hapus data contoh di perangkat ini lalu isi ulang contoh awal
+function kResetContoh(){
+  if (!confirm('Kembalikan data contoh ke awal (150.000 − 50.000 + 500.000)?')) return;
+  LS.del(P + 'kasirCfg'); LS.del(P + 'kasirTrx'); K = null; S.kCfg = null; render();
 }
