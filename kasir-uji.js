@@ -97,9 +97,19 @@ Object.assign(DB_LOKAL, {
 function bolehKasir(){ return !!(D && ME && (D.kasirUji === true || peran(ME) === 'master')); }
 
 /* ---------------- angka & shift ---------------- */
-const fmtKoin = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n || 0)).toLocaleString('id-ID');
-const fmtEfek = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n || 0)).toLocaleString('id-ID');
-const angkaDari = v => Number(String(v || '').replace(/[^\d]/g, '')) || 0;
+// format angka seperti laporan provider: 282,665,212.00 (koma = ribuan, titik = desimal)
+const K_FMT = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+const fmtKoin = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US', K_FMT);
+const fmtEfek = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US', K_FMT);
+// saat mengetik: koma ribuan tanpa .00 supaya tidak mengganggu ketikan
+const fmtKetik = n => n ? Math.round(n).toLocaleString('en-US') : '';
+// baca angka ketikan / tempelan: "282,665,212.00" → 282665212 · "1,000" → 1000 · "28.266.521" → 28266521
+function angkaDari(v){
+  let x = String(v || '').replace(/[^\d.,]/g, '').replace(/,/g, '');
+  const m = x.match(/^(\d*)\.(\d{1,2})$/);                          // satu titik + 1–2 angka di belakang = desimal
+  x = m ? m[1] + '.' + m[2] : x.replace(/\./g, '');
+  return Math.round(parseFloat(x)) || 0;
+}
 
 const kShifts = () => (D && D.shifts ? D.shifts.slice() : []).sort((a, b) => (a.masuk || '').localeCompare(b.masuk || ''));
 const kShiftUrut = id => { const i = kShifts().findIndex(s => s.id === id); return i < 0 ? 99 : i; };
@@ -232,10 +242,10 @@ function kInput(){
       <div class="k-awal">Koin awal ${esc(shNama)}: <b>${awalShift == null ? '—' : fmtKoin(awalShift)}</b></div>
       <div class="k-lap">${K_LAPORAN.map(j => { const J = K_JENIS[j]; return `
         <div class="k-lap-item ${J.cls}"><label>${J.label} <small>${J.ket}</small></label>
-          <input id="lap_${j}" inputmode="numeric" autocomplete="off" placeholder="0" value="${L.nilai[j] ? fmtKoin(L.nilai[j]) : ''}" oninput="kKetikLap('${j}',this)"></div>`; }).join('')}
+          <input id="lap_${j}" inputmode="numeric" autocomplete="off" placeholder="0" value="${fmtKetik(L.nilai[j])}" oninput="kKetikLap('${j}',this)" onblur="this.value=S.kLap.nilai['${j}']?fmtKoin(S.kLap.nilai['${j}']):''" onfocus="this.value=fmtKetik(S.kLap.nilai['${j}'])"></div>`; }).join('')}
       </div>
       <label>Catatan (opsional)</label>
-      <input id="kCat" maxlength="200" value="${esc(L.catatan || '')}" placeholder="mis. ada selisih 5.000 sedang dicek" oninput="S.kLap.catatan=this.value">
+      <input id="kCat" maxlength="200" value="${esc(L.catatan || '')}" placeholder="mis. ada selisih 5,000 sedang dicek" oninput="S.kLap.catatan=this.value">
       <div class="k-hasil" id="kHasil"></div>
       <button class="btn" id="kBtn" style="margin-top:12px" onclick="kKirimLap()">${L.ada.length ? 'Perbarui laporan' : 'Simpan laporan'} ${esc(shNama)}</button>
     </div>
@@ -248,7 +258,8 @@ function kInput(){
 }
 function kKetikLap(j, el){
   const n = angkaDari(el.value); S.kLap.nilai[j] = n;
-  el.value = n ? fmtKoin(n) : ''; kHitungLap();
+  if (!/\.\d{0,2}$/.test(el.value)) el.value = fmtKetik(n);     // biarkan ".00" yang sedang diketik
+  kHitungLap();
 }
 function kHitungLap(){
   const el = $('#kHasil'); if (!el) return;
@@ -278,7 +289,7 @@ function kFormLain(){
       <button class="chip ${f.jenis === 'koreksi' && f.tanda > 0 ? 'on' : ''}" onclick="S.kLain.jenis='koreksi';S.kLain.tanda=1;render()">Koreksi +</button>
       <button class="chip ${f.jenis === 'koreksi' && f.tanda < 0 ? 'on' : ''}" onclick="S.kLain.jenis='koreksi';S.kLain.tanda=-1;render()">Koreksi −</button></div>
     <div class="row" style="align-items:flex-end">
-      <div><label>Nominal</label><input id="lnNom" inputmode="numeric" placeholder="0" oninput="this.value=angkaDari(this.value)?fmtKoin(angkaDari(this.value)):''"></div>
+      <div><label>Nominal</label><input id="lnNom" inputmode="numeric" placeholder="0" oninput="if(!/\.\d{0,2}$/.test(this.value))this.value=fmtKetik(angkaDari(this.value))" onblur="this.value=angkaDari(this.value)?fmtKoin(angkaDari(this.value)):''"></div>
       <div><label>Catatan</label><input id="lnCat" maxlength="200" placeholder="${f.jenis === 'isi' ? 'mis. top up dari provider' : 'alasan koreksi'}"></div>
       <div style="flex:none"><button class="btn ghost" id="lnBtn" onclick="kKirimLain()">Simpan</button></div>
     </div>`;
