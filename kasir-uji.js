@@ -3,46 +3,58 @@
    Hanya terlihat oleh Master + akun penguji yang dicentang Master.
    Karyawan lain tetap melihat layar "maintenance" di menu-kasir.js.
 
-   Sisa koin per situs = saldo awal − Deposit + Withdraw + Isi koin ± Koreksi
-   contoh: 150.000 − 50.000 (deposit) + 500.000 (withdraw) = 600.000
+   Tiap SHIFT cukup satu laporan berisi 4 total:
+     Total deposit QRIS (koin keluar)   Total withdraw QRIS (koin masuk)
+     Total deposit manual (koin keluar) Total withdraw manual (koin masuk)
+   Sisa koin = sisa sebelumnya − deposit + withdraw (± isi koin / koreksi)
+   Tab Buku koin menampilkan sisa koin di setiap baris (seperti "Last Coin").
    ===================================================================== */
 const K_JENIS = {
-  dpq:     { label: 'Total deposit QRIS',  pendek: 'DP QRIS',   ket: 'total deposit lewat QRIS · koin keluar',  tanda: -1, cls: 'k-keluar', utama: true, qris: true },
-  wdq:     { label: 'Total withdraw QRIS', pendek: 'WD QRIS',   ket: 'total withdraw lewat QRIS · koin masuk',  tanda: 1,  cls: 'k-masuk',  utama: true, qris: true },
-  dpm:     { label: 'Deposit manual',      pendek: 'DP manual', ket: 'deposit transfer manual · koin keluar',  tanda: -1, cls: 'k-keluar', utama: true },
-  wdm:     { label: 'Withdraw manual',     pendek: 'WD manual', ket: 'withdraw manual · koin masuk',            tanda: 1,  cls: 'k-masuk',  utama: true },
-  isi:     { label: 'Isi koin',            pendek: 'Isi koin',  ket: 'tambah stok koin dari provider',          tanda: 1,  cls: 'k-masuk' },
-  koreksi: { label: 'Koreksi',             pendek: 'Koreksi',   ket: 'penyesuaian selisih (+ / −)',             tanda: 0,  cls: 'k-koreksi' },
-  dp:      { label: 'Deposit',             pendek: 'Deposit',   ket: 'jenis lama',                              tanda: -1, cls: 'k-keluar', lama: true },
-  wd:      { label: 'Withdraw',            pendek: 'Withdraw',  ket: 'jenis lama',                              tanda: 1,  cls: 'k-masuk',  lama: true }
+  dpq:     { label: 'Total deposit QRIS',    pendek: 'DP QRIS',   ket: 'koin keluar', tanda: -1, cls: 'k-keluar', laporan: true },
+  wdq:     { label: 'Total withdraw QRIS',   pendek: 'WD QRIS',   ket: 'koin masuk',  tanda: 1,  cls: 'k-masuk',  laporan: true },
+  dpm:     { label: 'Total deposit manual',  pendek: 'DP manual', ket: 'koin keluar', tanda: -1, cls: 'k-keluar', laporan: true },
+  wdm:     { label: 'Total withdraw manual', pendek: 'WD manual', ket: 'koin masuk',  tanda: 1,  cls: 'k-masuk',  laporan: true },
+  isi:     { label: 'Isi koin',              pendek: 'Isi koin',  ket: 'tambah stok koin dari provider', tanda: 1, cls: 'k-masuk' },
+  koreksi: { label: 'Koreksi',               pendek: 'Koreksi',   ket: 'penyesuaian selisih (+ / −)',     tanda: 0, cls: 'k-koreksi' },
+  dp:      { label: 'Deposit',               pendek: 'Deposit',   ket: 'jenis lama', tanda: -1, cls: 'k-keluar', lama: true },
+  wd:      { label: 'Withdraw',              pendek: 'Withdraw',  ket: 'jenis lama', tanda: 1,  cls: 'k-masuk',  lama: true }
 };
-// kolom rekap: urutan sama dengan tombol input; jenis lama masuk ke kolom manual, isi + koreksi ke "Lainnya"
+const K_LAPORAN = ['dpq', 'wdq', 'dpm', 'wdm'];
+const K_URUT_JENIS = ['dpq', 'wdq', 'dpm', 'wdm', 'dp', 'wd', 'isi', 'koreksi'];
+// kolom rekap: jenis lama masuk ke kolom manual, isi + koreksi ke "Lainnya"
 const K_KOLOM = [['dpq', 'DP QRIS', -1], ['wdq', 'WD QRIS', 1], ['dpm', 'DP manual', -1], ['wdm', 'WD manual', 1], ['lain', 'Lainnya', 0]];
 const kKolomDari = j => ({ dp: 'dpm', wd: 'wdm', isi: 'lain', koreksi: 'lain' })[j] || j;
 const K_PILIHAN = Object.keys(K_JENIS).filter(k => !K_JENIS[k].lama);
+
 let K = null, K_WAKTU = 0;
-// Pratinjau: server belum memakai Code.gs versi Kasir → Master melihat tampilan dengan data contoh di HP ini saja
+// Pratinjau: server belum memakai Code.gs versi Kasir → Master melihat tampilan dengan data contoh di perangkat ini saja
 let K_PRATINJAU = false;
 const KDB = () => K_PRATINJAU ? DB_LOKAL : DB;
 
-// ---- jalur data (online: Apps Script, mode coba: disimpan di HP ini) ----
+/* ---------------- jalur data ---------------- */
 Object.assign(DB_ONLINE, {
-  kasirAll:   ()  => api('kasirAll'),
-  kasirPut:   o   => api('kasirPut', { obj: o }),
-  kasirHapus: id  => api('kasirHapus', { id }),
-  kasirAtur:  d   => api('kasirAtur', { data: d })
+  kasirAll:     ()  => api('kasirAll'),
+  kasirPut:     o   => api('kasirPut', { obj: o }),
+  kasirLaporan: d   => api('kasirLaporan', { data: d }),
+  kasirHapus:   id  => api('kasirHapus', { id }),
+  kasirAtur:    d   => api('kasirAtur', { data: d })
 });
 Object.assign(DB_LOKAL, {
   async kasirAll(){
-    const hari = today(), cfg = LS.get(P + 'kasirCfg2', null) || { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n, saldoAwal: 0, mulai: hari })), penguji: [] };
-    if (ONLINE && !LS.get(P + 'kasirCfg2', null)) {                // isi contoh untuk pratinjau: 150.000 − 50.000 + 500.000 = 600.000
-      cfg.situs[0].saldoAwal = 150000; LS.set(P + 'kasirCfg2', cfg);
-      const w = new Date();
-      LS.set(P + 'kasirTrx2', [['dpq', -50000, ''], ['wdq', 500000, '']].map(([j, e, pl], i) => ({ id: 'contoh' + i, tanggal: hari,
-        waktu: new Date(w.getTime() - (2 - i) * 600000).toISOString(), situsId: cfg.situs[0].id, situsNama: cfg.situs[0].nama, jenis: j,
-        nominal: Math.abs(e), efek: e, player: pl, catatan: 'data contoh', nama: ME.nama, userId: ME.id, diubah: '' })));
+    const hari = today();
+    let cfg = LS.get(P + 'kasirCfg3', null);
+    if (!cfg) {
+      cfg = { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n, saldoAwal: 0, mulai: hari })), penguji: [] };
+      if (ONLINE) {                                                  // isi contoh untuk pratinjau: 150.000 − 50.000 + 500.000 = 600.000
+        cfg.situs[0].saldoAwal = 150000;
+        const sh = kShifts()[0] || { id: '', nama: '' };
+        LS.set(P + 'kasirTrx3', [['dpq', -50000], ['wdq', 500000]].map(([j, e], i) => ({ id: 'contoh' + i, tanggal: hari, waktu: new Date().toISOString(),
+          situsId: cfg.situs[0].id, situsNama: cfg.situs[0].nama, jenis: j, nominal: Math.abs(e), efek: e, player: '', catatan: 'data contoh',
+          nama: ME.nama, userId: ME.id, diubah: '', shiftId: sh.id, shiftNama: sh.nama })));
+      }
+      LS.set(P + 'kasirCfg3', cfg);
     }
-    const trx = LS.get(P + 'kasirTrx2', []), basis = {};
+    const trx = LS.get(P + 'kasirTrx3', []), basis = {};
     cfg.situs.forEach(x => basis[x.id] = { tanggal: x.mulai, saldo: Number(x.saldoAwal) || 0, mulai: x.mulai });
     return { cfg, basis, trx, hari, dari: '0000-00-00', boleh: { atur: peran(ME) === 'master', kelola: ['master', 'leader'].includes(peran(ME)) } };
   },
@@ -51,36 +63,103 @@ Object.assign(DB_LOKAL, {
     if (!s) throw new Error('Situs tidak dikenal');
     const n = Math.round(Number(o.nominal));
     if (!n || (o.jenis !== 'koreksi' && n < 0)) throw new Error('Nominal tidak valid');
-    const a = LS.get(P + 'kasirTrx2', []), i = a.findIndex(x => x.id === o.id), lama = i >= 0 ? a[i] : null;
+    const a = LS.get(P + 'kasirTrx3', []), i = a.findIndex(x => x.id === o.id), lama = i >= 0 ? a[i] : null;
+    const sh = D.shifts.find(x => x.id === (o.shiftId !== undefined ? o.shiftId : lama && lama.shiftId));
     const t = { id: lama ? lama.id : uid(), tanggal: o.tanggal || (lama ? lama.tanggal : today()), waktu: lama ? lama.waktu : new Date().toISOString(),
-      situsId: s.id, situsNama: s.nama, jenis: o.jenis, nominal: o.jenis === 'koreksi' ? n : Math.abs(n), efek: (K_JENIS[o.jenis] || {}).tanda < 0 ? -n : n,
-      player: o.player || '', catatan: o.catatan || '', nama: lama ? lama.nama : ME.nama, userId: lama ? lama.userId : ME.id, diubah: lama ? new Date().toISOString() + ' oleh ' + ME.nama : '' };
+      situsId: s.id, situsNama: s.nama, jenis: o.jenis, nominal: o.jenis === 'koreksi' ? n : Math.abs(n), efek: (K_JENIS[o.jenis] || {}).tanda < 0 ? -Math.abs(n) : n,
+      player: o.player || '', catatan: o.catatan || '', nama: lama ? lama.nama : ME.nama, userId: lama ? lama.userId : ME.id,
+      diubah: lama ? new Date().toISOString() + ' oleh ' + ME.nama : '', shiftId: sh ? sh.id : '', shiftNama: sh ? sh.nama : '' };
     if (i >= 0) a[i] = t; else a.push(t);
-    LS.set(P + 'kasirTrx2', a); return t;
+    LS.set(P + 'kasirTrx3', a); return t;
   },
-  async kasirHapus(id){ LS.set(P + 'kasirTrx2', LS.get(P + 'kasirTrx2', []).filter(x => x.id !== id)); return true; },
-  async kasirAtur(d){ LS.set(P + 'kasirCfg2', d); catatLokal('Ubah pengaturan kasir', ''); return d; }
+  async kasirLaporan(d){
+    const cfg = (await this.kasirAll()).cfg, s = cfg.situs.find(x => x.id === d.situsId), sh = D.shifts.find(x => x.id === d.shiftId);
+    if (!s) throw new Error('Situs tidak dikenal');
+    if (!sh) throw new Error('Pilih shift');
+    const a = LS.get(P + 'kasirTrx3', []);
+    K_LAPORAN.forEach(j => {
+      const v = Math.round(Number(d.nilai[j]) || 0), i = a.findIndex(x => x.tanggal === d.tanggal && x.situsId === s.id && x.shiftId === sh.id && x.jenis === j);
+      if (!v) { if (i >= 0) a.splice(i, 1); return; }
+      const lama = i >= 0 ? a[i] : null;
+      const t = { id: lama ? lama.id : uid(), tanggal: d.tanggal, waktu: lama ? lama.waktu : new Date().toISOString(), situsId: s.id, situsNama: s.nama,
+        jenis: j, nominal: v, efek: K_JENIS[j].tanda * v, player: '', catatan: d.catatan || '', nama: lama ? lama.nama : ME.nama, userId: lama ? lama.userId : ME.id,
+        diubah: lama && lama.nominal !== v ? new Date().toISOString() + ' oleh ' + ME.nama : (lama ? lama.diubah : ''), shiftId: sh.id, shiftNama: sh.nama };
+      if (i >= 0) a[i] = t; else a.push(t);
+    });
+    LS.set(P + 'kasirTrx3', a);
+    return this.kasirAll();
+  },
+  async kasirHapus(id){ LS.set(P + 'kasirTrx3', LS.get(P + 'kasirTrx3', []).filter(x => x.id !== id)); return true; },
+  async kasirAtur(d){ LS.set(P + 'kasirCfg3', d); catatLokal('Ubah pengaturan kasir', ''); return d; }
 });
 
 // Siapa yang melihat Kasir versi uji: Master selalu, akun lain kalau dicentang (server juga memeriksa ulang)
 function bolehKasir(){ return !!(D && ME && (D.kasirUji === true || peran(ME) === 'master')); }
 
+/* ---------------- angka & shift ---------------- */
 const fmtKoin = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n || 0)).toLocaleString('id-ID');
 const fmtEfek = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n || 0)).toLocaleString('id-ID');
 const angkaDari = v => Number(String(v || '').replace(/[^\d]/g, '')) || 0;
 
-// sisa koin situs di AWAL tanggal tgl (null kalau sebelum saldo awal / di luar data)
+const kShifts = () => (D && D.shifts ? D.shifts.slice() : []).sort((a, b) => (a.masuk || '').localeCompare(b.masuk || ''));
+const kShiftUrut = id => { const i = kShifts().findIndex(s => s.id === id); return i < 0 ? 99 : i; };
+const kNamaShift = t => t.shiftNama || (D.shifts.find(s => s.id === t.shiftId) || {}).nama || 'Tanpa shift';
+// shift yang sedang berjalan sekarang (jam masuk ≤ sekarang < jam pulang); kalau tidak ada: shift akun ini
+function kShiftSekarang(){
+  const j = hm(new Date()), sh = kShifts();
+  const jalan = sh.find(s => s.masuk <= s.pulang ? (j >= s.masuk && j < s.pulang) : (j >= s.masuk || j < s.pulang));
+  return (jalan || shiftOf(ME) || sh[0] || {}).id || '';
+}
+// urutan buku koin: tanggal → shift → jenis → waktu input
+function kUrut(a, b){
+  return a.tanggal.localeCompare(b.tanggal) || kShiftUrut(a.shiftId) - kShiftUrut(b.shiftId)
+    || K_URUT_JENIS.indexOf(a.jenis) - K_URUT_JENIS.indexOf(b.jenis) || a.waktu.localeCompare(b.waktu);
+}
+// semua baris satu situs dengan sisa koin setelah tiap baris (null = sebelum saldo awal)
+function kBuku(sid){
+  const b = K && K.basis[sid]; if (!b) return [];
+  let sisa = b.saldo;
+  return K.trx.filter(t => t.situsId === sid).sort(kUrut).map(t => {
+    if (t.tanggal < b.tanggal) return { t, sisa: null };
+    sisa += t.efek; return { t, sisa };
+  });
+}
+// sisa koin situs di AWAL tanggal tgl
 function koinAwal(sid, tgl){
   const b = K && K.basis[sid]; if (!b || tgl < b.tanggal) return null;
   return K.trx.reduce((s, t) => t.situsId === sid && t.tanggal >= b.tanggal && t.tanggal < tgl ? s + t.efek : s, b.saldo);
 }
 const koinSekarang = sid => koinAwal(sid, '9999-12-31');
-function rekapHari(sid, tgl){
-  const awal = koinAwal(sid, tgl), list = K.trx.filter(t => t.situsId === sid && t.tanggal === tgl);
+// sisa koin sebelum shift tertentu pada tanggal tgl
+function koinSebelumShift(sid, tgl, shiftId){
+  const awal = koinAwal(sid, tgl); if (awal == null) return null;
+  const u = kShiftUrut(shiftId);
+  return K.trx.reduce((s, t) => t.situsId === sid && t.tanggal === tgl && kShiftUrut(t.shiftId) < u ? s + t.efek : s, awal);
+}
+function kRingkas(list, awal){
   const k = { dpq: 0, wdq: 0, dpm: 0, wdm: 0, lain: 0 };
   list.forEach(t => { const c = kKolomDari(t.jenis); k[c] += c === 'lain' ? t.efek : Math.abs(t.efek); });
   const total = list.reduce((s, t) => s + t.efek, 0);
   return { awal, k, n: list.length, akhir: awal == null ? null : awal + total };
+}
+const rekapHari = (sid, tgl) => kRingkas(K.trx.filter(t => t.situsId === sid && t.tanggal === tgl), koinAwal(sid, tgl));
+// per shift dalam satu hari (hanya shift yang punya data)
+function rekapShift(sid, tgl){
+  const list = K.trx.filter(t => t.situsId === sid && t.tanggal === tgl);
+  const ids = [...new Set(list.map(t => t.shiftId))].sort((a, b) => kShiftUrut(a) - kShiftUrut(b));
+  return ids.map(id => ({ id, nama: kNamaShift(list.find(t => t.shiftId === id)), r: kRingkas(list.filter(t => t.shiftId === id), koinSebelumShift(sid, tgl, id)) }));
+}
+// "150.000 − 50.000 (DP QRIS) + 500.000 (WD QRIS) = 600.000"
+function kRumus(r, html){
+  let out = fmtKoin(r.awal);
+  K_KOLOM.forEach(([c, l, t]) => { const v = r.k[c]; if (!v) return;
+    out += ` ${t < 0 || (t === 0 && v < 0) ? '−' : '+'} ${fmtKoin(Math.abs(v))}` + (html ? ` <span class="muted">(${l})</span>` : ` (${l})`); });
+  return out + ' = ' + (html ? `<b>${fmtKoin(r.akhir)}</b>` : fmtKoin(r.akhir));
+}
+function kSel(v, t, tag){
+  if (!v) return `<${tag}>—</${tag}>`;
+  const minus = t < 0 || (t === 0 && v < 0);
+  return `<${tag} class="${minus ? 'k-keluar' : 'k-masuk'}">${minus ? '−' : '+'}${fmtKoin(Math.abs(v))}</${tag}>`;
 }
 
 async function muatKasir(paksa){
@@ -88,10 +167,11 @@ async function muatKasir(paksa){
   try { K = await DB.kasirAll(); K_PRATINJAU = false; }
   catch (e) {
     if (!(ONLINE && peran(ME) === 'master' && /Aksi tidak dikenal/.test(e.message))) throw e;
-    K_PRATINJAU = true; K = await DB_LOKAL.kasirAll();           // Code.gs di server belum versi Kasir
+    K_PRATINJAU = true; K = await DB_LOKAL.kasirAll();               // Code.gs di server belum versi Kasir
   }
   K_WAKTU = Date.now();
   if (!S.kSitus || !K.cfg.situs.some(x => x.id === S.kSitus)) S.kSitus = (K.cfg.situs[0] || {}).id;
+  if (S.kLap) S.kLap.kunci = null;
   return K;
 }
 
@@ -100,130 +180,193 @@ async function pageKasirUji(){
   try { await muatKasir(); }
   catch (e) { if (S.page !== 'kasir') return; $('#main').innerHTML = `<div class="card empty">${esc(e.message)}<br><br><button class="btn ghost sm" onclick="K=null;render()">Coba lagi</button></div>`; return; }
   if (S.page !== 'kasir') return;
-  const tab = [['input', 'Input'], ['rekap', 'Rekap'], ['riwayat', 'Riwayat'], ...(K.boleh.atur ? [['atur', 'Pengaturan']] : [])];
-  const t = tabs('kasir', tab);
+  const t = tabs('kasir', [['input', 'Laporan shift'], ['riwayat', 'Buku koin'], ['rekap', 'Rekap'], ...(K.boleh.atur ? [['atur', 'Pengaturan']] : [])]);
   $('#main').innerHTML = `
     ${K_PRATINJAU ? `<div class="k-uji k-pratinjau-mode">👀 <b>PRATINJAU</b> · server belum memakai Code.gs versi Kasir. Yang tampil adalah
       <b>data contoh</b> di perangkat ini saja, tidak tersimpan ke database. Pasang Code.gs baru (Deploy → New version) supaya Kasir memakai data asli.
       <button class="btn ghost sm" style="margin-top:8px" onclick="kResetContoh()">Kembalikan data contoh</button></div>`
       : `<div class="k-uji">🧪 <b>MODE UJI</b> · hanya terlihat oleh penguji. Karyawan lain masih melihat layar maintenance.</div>`}
     ${t.html}<div id="sub"></div>`;
-  ({ input: kInput, rekap: kRekap, riwayat: kRiwayat, atur: K.boleh.atur ? kAtur : kInput })[t.cur]();
+  ({ input: kInput, riwayat: kRiwayat, rekap: kRekap, atur: K.boleh.atur ? kAtur : kInput })[t.cur]();
   tengahkanAktif();
 }
-
 function chipSitus(fn){
   return `<div class="chips">${K.cfg.situs.map(x => `<button class="chip ${S.kSitus === x.id ? 'on' : ''}" onclick="S.kSitus='${x.id}';${fn}">${esc(x.nama)}</button>`).join('')}</div>`;
 }
 
-/* ---------------- INPUT ---------------- */
+/* ---------------- LAPORAN SHIFT (input) ---------------- */
+function kLapIsi(){
+  // isi formulir dari laporan yang sudah ada untuk situs + shift + tanggal terpilih
+  const L = S.kLap, ada = K.trx.filter(t => t.situsId === S.kSitus && t.tanggal === L.tanggal && t.shiftId === L.shiftId && K_LAPORAN.includes(t.jenis));
+  L.nilai = {}; K_LAPORAN.forEach(j => { const t = ada.find(x => x.jenis === j); L.nilai[j] = t ? t.nominal : 0; });
+  L.catatan = (ada[0] || {}).catatan || '';
+  L.ada = ada; L.kunci = S.kSitus + '|' + L.tanggal + '|' + L.shiftId;
+}
 function kInput(){
   const sid = S.kSitus, situs = K.cfg.situs.find(x => x.id === sid);
   if (!situs) return $('#sub').innerHTML = '<div class="card empty">Belum ada situs. Master bisa menambahkannya di tab Pengaturan.</div>';
-  const f = S.kForm || (S.kForm = { jenis: 'dpq', tanda: 1 });
-  if (!K_JENIS[f.jenis] || K_JENIS[f.jenis].lama) f.jenis = 'dpq';
-  const J = K_JENIS[f.jenis];
-  const sisa = koinSekarang(sid), r = rekapHari(sid, K.hari);
-  const hariIni = K.trx.filter(t => t.situsId === sid && t.tanggal === K.hari).sort((a, b) => a.waktu < b.waktu ? 1 : -1);
+  const shifts = kShifts();
+  if (!shifts.length) return $('#sub').innerHTML = '<div class="card empty">Belum ada shift. Tambahkan dulu di menu Karyawan → Shift.</div>';
+  const L = S.kLap || (S.kLap = { tanggal: K.hari, shiftId: kShiftSekarang() });
+  if (!K.boleh.kelola) L.tanggal = K.hari;
+  if (!shifts.some(s => s.id === L.shiftId)) L.shiftId = shifts[0].id;
+  if (L.kunci !== sid + '|' + L.tanggal + '|' + L.shiftId) kLapIsi();
+  const sisa = koinSekarang(sid), awalShift = koinSebelumShift(sid, L.tanggal, L.shiftId);
+  const shNama = (shifts.find(s => s.id === L.shiftId) || {}).nama;
+  const lainShift = K.trx.filter(t => t.situsId === sid && t.tanggal === L.tanggal && t.shiftId === L.shiftId && !K_LAPORAN.includes(t.jenis));
   $('#sub').innerHTML = `
     ${chipSitus('render()')}
     <div class="card k-sisa">
       <div class="muted">Sisa koin ${esc(situs.nama)} saat ini</div>
       <div class="k-angka ${sisa < 0 ? 'minus' : ''}">${sisa == null ? '—' : fmtKoin(sisa)}</div>
-      ${r.awal != null ? `<div class="k-rumus">Awal hari ini <b>${fmtKoin(r.awal)}</b>${K_KOLOM.map(([c, l, t]) => !r.k[c] ? '' :
-        ` · ${l} <span class="${(t || r.k[c]) < 0 ? 'k-keluar' : 'k-masuk'}">${t < 0 ? '−' + fmtKoin(r.k[c]) : fmtEfek(t ? r.k[c] : r.k[c])}</span>`).join('')}</div>`
-        : `<div class="k-rumus">Saldo awal situs ini mulai ${fmtTglPendek(situs.mulai)}</div>`}
-      ${sisa < 0 ? '<div class="note" style="margin-top:10px">Sisa koin minus. Cek ulang catatan atau tambahkan Isi koin / Koreksi.</div>' : ''}
+      ${sisa < 0 ? '<div class="note" style="margin-top:10px">Sisa koin minus. Cek ulang laporan atau tambahkan Isi koin / Koreksi.</div>' : ''}
     </div>
     <div class="card">
-      <h2>Catat transaksi</h2>
-      <div class="k-jenis">${K_PILIHAN.filter(k => K_JENIS[k].utama).map(k => { const j = K_JENIS[k]; return `
-        <button class="${f.jenis === k ? 'on ' + j.cls : ''}" onclick="S.kForm.jenis='${k}';kSimpanForm();render()"><b>${j.label}</b><small>${j.ket}</small></button>`; }).join('')}</div>
-      <div class="k-lain"><span class="muted">Lainnya:</span>${K_PILIHAN.filter(k => !K_JENIS[k].utama).map(k =>
-        `<button class="chip ${f.jenis === k ? 'on' : ''}" onclick="S.kForm.jenis='${k}';kSimpanForm();render()" title="${esc(K_JENIS[k].ket)}">${K_JENIS[k].label}</button>`).join('')}</div>
-      ${f.jenis === 'koreksi' ? `<div class="chips" style="margin:12px 0 0">
-        <button class="chip ${f.tanda > 0 ? 'on' : ''}" onclick="S.kForm.tanda=1;kSimpanForm();render()">+ Tambah koin</button>
-        <button class="chip ${f.tanda < 0 ? 'on' : ''}" onclick="S.kForm.tanda=-1;kSimpanForm();render()">− Kurangi koin</button></div>` : ''}
-      <label>${J.qris ? J.label : 'Nominal koin'}${J.qris ? ' <span class="muted">(isi total dari laporan QRIS)</span>' : ''}</label>
-      <input id="kNom" inputmode="numeric" autocomplete="off" placeholder="0" value="${f.nominal ? fmtKoin(f.nominal) : ''}" oninput="kKetikNominal(this)">
-      <div class="k-cepat">${[50000, 100000, 500000, 1000000].map(n => `<button class="chip" onclick="kTambahNominal(${n})">+${fmtKoin(n)}</button>`).join('')}
-        <button class="chip" onclick="kTambahNominal(0)">Hapus</button></div>
-      <div class="row">
-        ${J.qris ? '' : `<div><label>Player / ID (opsional)</label><input id="kPlayer" maxlength="40" value="${esc(f.player || '')}" oninput="S.kForm.player=this.value"></div>`}
-        <div><label>Catatan (opsional)</label><input id="kCat" maxlength="200" placeholder="${J.qris ? 'mis. rekap shift pagi' : ''}" value="${esc(f.catatan || '')}" oninput="S.kForm.catatan=this.value"></div>
+      <h2>Laporan shift</h2>
+      ${K.boleh.kelola ? `<label>Tanggal</label><input type="date" value="${L.tanggal}" max="${K.hari}" min="${situs.mulai > K.dari ? situs.mulai : K.dari}"
+          onchange="S.kLap.tanggal=this.value;render()">` : `<div class="muted" style="margin-bottom:4px">${fmtTgl(L.tanggal)}</div>`}
+      <label>Shift</label>
+      <div class="chips" style="margin-bottom:6px">${shifts.map(s => `<button class="chip ${L.shiftId === s.id ? 'on' : ''}" onclick="S.kLap.shiftId='${s.id}';render()">
+        ${esc(s.nama)} <span class="muted">${esc(s.masuk)}–${esc(s.pulang)}</span></button>`).join('')}</div>
+      ${L.ada.length ? `<div class="note" style="margin:4px 0 8px">Laporan ${esc(shNama)} ini sudah diisi oleh ${esc(L.ada[0].nama)}. Menyimpan akan <b>memperbarui</b> laporan, bukan menambah.</div>` : ''}
+      <div class="k-awal">Koin awal ${esc(shNama)}: <b>${awalShift == null ? '—' : fmtKoin(awalShift)}</b></div>
+      <div class="k-lap">${K_LAPORAN.map(j => { const J = K_JENIS[j]; return `
+        <div class="k-lap-item ${J.cls}"><label>${J.label} <small>${J.ket}</small></label>
+          <input id="lap_${j}" inputmode="numeric" autocomplete="off" placeholder="0" value="${L.nilai[j] ? fmtKoin(L.nilai[j]) : ''}" oninput="kKetikLap('${j}',this)"></div>`; }).join('')}
       </div>
-      <div class="k-pratinjau" id="kPra"></div>
-      <button class="btn" id="kBtn" style="margin-top:12px" onclick="kKirim()">Simpan</button>
+      <label>Catatan (opsional)</label>
+      <input id="kCat" maxlength="200" value="${esc(L.catatan || '')}" placeholder="mis. ada selisih 5.000 sedang dicek" oninput="S.kLap.catatan=this.value">
+      <div class="k-hasil" id="kHasil"></div>
+      <button class="btn" id="kBtn" style="margin-top:12px" onclick="kKirimLap()">${L.ada.length ? 'Perbarui laporan' : 'Simpan laporan'} ${esc(shNama)}</button>
     </div>
-    <div class="card"><h2>Hari ini · ${esc(situs.nama)} <span class="muted" style="font-size:13px;font-weight:500">${hariIni.length} transaksi</span></h2>
-      ${hariIni.length ? `<div class="list">${hariIni.slice(0, 8).map(kBarisTrx).join('')}</div>
-        ${hariIni.length > 8 ? `<button class="btn ghost sm" style="margin-top:10px" onclick="setSub('kasir','riwayat')">Lihat semua di Riwayat</button>` : ''}`
-        : '<div class="empty">Belum ada transaksi hari ini</div>'}
+    <div class="card">
+      <h2>Lainnya <span class="muted" style="font-size:13px;font-weight:500">isi koin dari provider / koreksi selisih</span></h2>
+      ${lainShift.length ? `<div class="list" style="margin-bottom:10px">${lainShift.map(kBarisLain).join('')}</div>` : ''}
+      ${kFormLain()}
     </div>`;
-  kPratinjau();
+  kHitungLap();
 }
-function kSimpanForm(){
-  const n = $('#kNom'); if (n) S.kForm.nominal = angkaDari(n.value);
+function kKetikLap(j, el){
+  const n = angkaDari(el.value); S.kLap.nilai[j] = n;
+  el.value = n ? fmtKoin(n) : ''; kHitungLap();
 }
-function kKetikNominal(el){
-  const n = angkaDari(el.value); S.kForm.nominal = n;
-  el.value = n ? fmtKoin(n) : '';
-  kPratinjau();
+function kHitungLap(){
+  const el = $('#kHasil'); if (!el) return;
+  const L = S.kLap, awal = koinSebelumShift(S.kSitus, L.tanggal, L.shiftId);
+  if (awal == null) return el.innerHTML = '<span class="muted">Tanggal ini sebelum saldo awal situs.</span>';
+  const lain = K.trx.filter(t => t.situsId === S.kSitus && t.tanggal === L.tanggal && t.shiftId === L.shiftId && !K_LAPORAN.includes(t.jenis)).reduce((s, t) => s + t.efek, 0);
+  const r = { awal, k: { dpq: L.nilai.dpq || 0, wdq: L.nilai.wdq || 0, dpm: L.nilai.dpm || 0, wdm: L.nilai.wdm || 0, lain } };
+  r.akhir = awal - r.k.dpq + r.k.wdq - r.k.dpm + r.k.wdm + lain;
+  el.innerHTML = `<div class="k-akhir">Sisa koin akhir shift <b class="${r.akhir < 0 ? 'k-keluar' : ''}">${fmtKoin(r.akhir)}</b></div><div class="muted">${kRumus(r, true)}</div>`;
 }
-function kTambahNominal(n){
-  S.kForm.nominal = n ? (S.kForm.nominal || 0) + n : 0;
-  const el = $('#kNom'); el.value = S.kForm.nominal ? fmtKoin(S.kForm.nominal) : ''; kPratinjau();
-}
-function kEfekForm(){
-  const f = S.kForm, n = f.nominal || 0;
-  return f.jenis === 'koreksi' ? n * (f.tanda < 0 ? -1 : 1) : n * K_JENIS[f.jenis].tanda;
-}
-function kPratinjau(){
-  const el = $('#kPra'); if (!el) return;
-  const sisa = koinSekarang(S.kSitus), e = kEfekForm();
-  el.innerHTML = !S.kForm.nominal || sisa == null ? '' :
-    `${fmtKoin(sisa)} <span class="${e < 0 ? 'k-keluar' : 'k-masuk'}">${fmtEfek(e)}</span> = sisa koin menjadi <b class="${sisa + e < 0 ? 'k-keluar' : ''}">${fmtKoin(sisa + e)}</b>`;
-}
-async function kKirim(){
-  kSimpanForm();
-  const f = S.kForm;
-  if (!f.nominal) return toast('Isi nominal koin');
+async function kKirimLap(){
+  const L = S.kLap, nilai = {}; K_LAPORAN.forEach(j => nilai[j] = L.nilai[j] || 0);
+  if (!L.ada.length && !K_LAPORAN.some(j => nilai[j])) return toast('Isi minimal satu total');
   const b = $('#kBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
   try {
-    const t = await KDB().kasirPut({ situsId: S.kSitus, jenis: f.jenis, nominal: f.jenis === 'koreksi' ? f.nominal * (f.tanda < 0 ? -1 : 1) : f.nominal,
-      player: K_JENIS[f.jenis].qris ? '' : (f.player || '').trim(), catatan: (f.catatan || '').trim() });
-    K.trx.push(t);
-    toast(`${K_JENIS[t.jenis].label} ${fmtKoin(Math.abs(t.efek))} tersimpan · sisa ${fmtKoin(koinSekarang(t.situsId))}`);
-    S.kForm = { jenis: f.jenis, tanda: 1 };
-    render();
-  } catch (e) { b.disabled = false; b.textContent = 'Simpan'; toast(e.message); }
+    K = await KDB().kasirLaporan({ situsId: S.kSitus, shiftId: L.shiftId, tanggal: L.tanggal, nilai, catatan: (L.catatan || '').trim() });
+    K_WAKTU = Date.now(); L.kunci = null;
+    toast(`Laporan shift tersimpan · sisa koin ${fmtKoin(koinSekarang(S.kSitus))}`); render();
+  } catch (e) { b.disabled = false; b.textContent = 'Simpan laporan'; toast(e.message); }
 }
 
-/* baris transaksi (dipakai di Input & Riwayat) */
+/* lainnya: isi koin / koreksi (baris satuan, ikut tanggal & shift yang dipilih) */
+function kFormLain(){
+  const f = S.kLain || (S.kLain = { jenis: 'isi', tanda: 1 });
+  return `<div class="chips" style="margin-bottom:4px">
+      <button class="chip ${f.jenis === 'isi' ? 'on' : ''}" onclick="S.kLain.jenis='isi';render()">+ Isi koin</button>
+      <button class="chip ${f.jenis === 'koreksi' && f.tanda > 0 ? 'on' : ''}" onclick="S.kLain.jenis='koreksi';S.kLain.tanda=1;render()">Koreksi +</button>
+      <button class="chip ${f.jenis === 'koreksi' && f.tanda < 0 ? 'on' : ''}" onclick="S.kLain.jenis='koreksi';S.kLain.tanda=-1;render()">Koreksi −</button></div>
+    <div class="row" style="align-items:flex-end">
+      <div><label>Nominal</label><input id="lnNom" inputmode="numeric" placeholder="0" oninput="this.value=angkaDari(this.value)?fmtKoin(angkaDari(this.value)):''"></div>
+      <div><label>Catatan</label><input id="lnCat" maxlength="200" placeholder="${f.jenis === 'isi' ? 'mis. top up dari provider' : 'alasan koreksi'}"></div>
+      <div style="flex:none"><button class="btn ghost" id="lnBtn" onclick="kKirimLain()">Simpan</button></div>
+    </div>`;
+}
+async function kKirimLain(){
+  const f = S.kLain, n = angkaDari($('#lnNom').value);
+  if (!n) return toast('Isi nominal');
+  if (f.jenis === 'koreksi' && !$('#lnCat').value.trim()) return toast('Tulis alasan koreksi');
+  const b = $('#lnBtn'); b.disabled = true;
+  try {
+    const t = await KDB().kasirPut({ situsId: S.kSitus, shiftId: S.kLap.shiftId, tanggal: S.kLap.tanggal, jenis: f.jenis,
+      nominal: f.jenis === 'koreksi' ? n * (f.tanda < 0 ? -1 : 1) : n, catatan: $('#lnCat').value.trim() });
+    K.trx.push(t); toast(`${K_JENIS[t.jenis].label} ${fmtEfek(t.efek)} tersimpan`); render();
+  } catch (e) { b.disabled = false; toast(e.message); }
+}
+function kBarisLain(t){
+  return `<div class="item k-trx"><div class="grow"><div class="name"><span class="${K_JENIS[t.jenis].cls}">${K_JENIS[t.jenis].label}</span> ${t.catatan ? '· ' + esc(t.catatan) : ''}</div>
+    <div class="sub">oleh ${esc(t.nama)} · ${jamDari(t.waktu)}</div></div>
+    <div class="k-nilai"><b class="${t.efek < 0 ? 'k-keluar' : 'k-masuk'}">${fmtEfek(t.efek)}</b></div>
+    ${kBolehUbah(t) ? `<button class="btn ghost sm" style="flex:none" onclick="kUbah('${t.id}')">Ubah</button>` : ''}</div>`;
+}
 function kBolehUbah(t){ return K.boleh.kelola || (t.userId === ME.id && t.tanggal === K.hari); }
-function kBarisTrx(t, sisaSesudah){
-  const j = K_JENIS[t.jenis] || { label: t.jenis, cls: '' };
-  return `<div class="item k-trx">
-    <div class="h-jam">${jamDari(t.waktu)}</div>
-    <div class="grow">
-      <div class="name"><span class="${j.cls}">${j.label}</span> ${t.player ? '· ' + esc(t.player) : ''}</div>
-      <div class="sub">${esc(t.situsNama)} · oleh ${esc(t.nama)}${t.catatan ? ' · ' + esc(t.catatan) : ''}${t.diubah ? ' · <i>diubah</i>' : ''}</div>
+
+/* ---------------- BUKU KOIN (seperti tabel provider: sisa koin di tiap baris) ---------------- */
+function kRiwayat(){
+  const sid = S.kSitus, tgl = S.kTgl || K.hari, jenis = S.kJenis || 'semua';
+  const hari = kBuku(sid).filter(x => x.t.tanggal === tgl);
+  const tampil = hari.filter(({ t }) => jenis === 'semua' || kKolomDari(t.jenis) === jenis).reverse();      // terbaru di atas
+  const awal = koinAwal(sid, tgl), sisaAkhir = hari.length ? hari[hari.length - 1].sisa : awal;
+  $('#sub').innerHTML = `
+    ${chipSitus('render()')}
+    <div class="card">
+      <div class="row" style="align-items:flex-end">
+        <div><label>Tanggal</label><input type="date" value="${tgl}" max="${K.hari}" min="${K.dari}" onchange="S.kTgl=this.value;render()"></div>
+        <div style="flex:none"><button class="btn ghost" onclick="K=null;render()">⟳ Muat ulang</button></div>
+      </div>
+      <div class="chips" style="margin:12px 0 0">${[['semua', 'Semua'], ...K_KOLOM.map(([c, l]) => [c, l])].map(([k, l]) =>
+        `<button class="chip ${jenis === k ? 'on' : ''}" onclick="S.kJenis='${k}';render()">${l}</button>`).join('')}</div>
     </div>
-    <div class="k-nilai"><b class="${t.efek < 0 ? 'k-keluar' : 'k-masuk'}">${fmtEfek(t.efek)}</b>${sisaSesudah != null ? `<small>sisa ${fmtKoin(sisaSesudah)}</small>` : ''}</div>
-    ${kBolehUbah(t) ? `<button class="btn ghost sm" style="flex:none" onclick="kUbah('${t.id}')">Ubah</button>` : ''}
-  </div>`;
+    <div class="card"><h2>Buku koin ${esc((K.cfg.situs.find(x => x.id === sid) || {}).nama || '')} · ${fmtTglPendek(tgl)}
+      <button class="btn ghost sm" style="margin-left:auto;flex:none" onclick="kUnduhBuku()">Unduh CSV</button></h2>
+      <div class="k-tbl k-buku-pc"><table class="k-buku">
+        <thead><tr><th>No</th><th>Waktu</th><th>Shift</th><th>Info</th><th>Catatan</th><th>Oleh</th><th>Koin</th><th>Sisa koin</th></tr></thead>
+        <tbody>
+          <tr class="k-last"><td colspan="7">Sisa terakhir</td><td><b>${sisaAkhir == null ? '—' : fmtKoin(sisaAkhir)}</b></td></tr>
+          ${tampil.map(({ t, sisa }, i) => `<tr ${kBolehUbah(t) ? `class="k-klik" onclick="kUbah('${t.id}')"` : ''}>
+            <td>${i + 1}</td><td>${jamDari(t.waktu)}</td><td>${esc(kNamaShift(t))}</td>
+            <td>${K_JENIS[t.jenis] ? K_JENIS[t.jenis].pendek : esc(t.jenis)}</td>
+            <td class="k-cat">${esc([t.player, t.catatan].filter(Boolean).join(' · ')) || '—'}${t.diubah ? ' <i class="muted">(diubah)</i>' : ''}</td>
+            <td>${esc(t.nama)}</td>
+            <td class="${t.efek < 0 ? 'k-keluar' : 'k-masuk'}">${fmtEfek(t.efek)}</td>
+            <td>${sisa == null ? '—' : fmtKoin(sisa)}</td></tr>`).join('')}
+          <tr class="k-last"><td colspan="7">Koin awal ${fmtTglPendek(tgl)}</td><td>${awal == null ? '—' : fmtKoin(awal)}</td></tr>
+        </tbody>
+      </table></div>
+      <div class="k-buku-hp">
+        <div class="k-hp-last"><span>Sisa terakhir</span><b>${sisaAkhir == null ? '—' : fmtKoin(sisaAkhir)}</b></div>
+        ${tampil.map(({ t, sisa }) => `<div class="k-hp-row ${kBolehUbah(t) ? 'k-klik' : ''}" ${kBolehUbah(t) ? `onclick="kUbah('${t.id}')"` : ''}>
+          <div class="grow"><div class="name">${esc(kNamaShift(t))} · <span class="${K_JENIS[t.jenis] ? K_JENIS[t.jenis].cls : ''}">${K_JENIS[t.jenis] ? K_JENIS[t.jenis].pendek : esc(t.jenis)}</span></div>
+            <div class="sub">${jamDari(t.waktu)} · ${esc(t.nama)}${t.catatan || t.player ? ' · ' + esc([t.player, t.catatan].filter(Boolean).join(' · ')) : ''}${t.diubah ? ' · <i>diubah</i>' : ''}</div></div>
+          <div class="k-nilai"><b class="${t.efek < 0 ? 'k-keluar' : 'k-masuk'}">${fmtEfek(t.efek)}</b><small>sisa ${sisa == null ? '—' : fmtKoin(sisa)}</small></div>
+        </div>`).join('')}
+        <div class="k-hp-last"><span>Koin awal ${fmtTglPendek(tgl)}</span><b>${awal == null ? '—' : fmtKoin(awal)}</b></div>
+      </div>
+      ${tampil.length ? '' : '<div class="empty">Belum ada catatan di tanggal ini</div>'}
+      <p class="muted" style="font-size:12.5px;margin-top:10px">Sisa koin = sisa baris sebelumnya ± koin baris itu. Urutan: shift, lalu DP QRIS, WD QRIS, DP manual, WD manual.
+        ${K.boleh.kelola ? 'Ketuk baris untuk mengubah.' : 'Ketuk baris milikmu (hari ini) untuk mengubah.'}</p>
+    </div>`;
+}
+function kUnduhBuku(){
+  const sid = S.kSitus, tgl = S.kTgl || K.hari;
+  kUnduhCsv([['No', 'Tanggal', 'Jam', 'Situs', 'Shift', 'Info', 'Catatan', 'Oleh', 'Koin', 'Sisa koin'],
+    ...kBuku(sid).filter(x => x.t.tanggal === tgl).map(({ t, sisa }, i) => [i + 1, t.tanggal, jamDari(t.waktu), t.situsNama, kNamaShift(t),
+      K_JENIS[t.jenis] ? K_JENIS[t.jenis].pendek : t.jenis, [t.player, t.catatan].filter(Boolean).join(' · '), t.nama, t.efek, sisa ?? ''])],
+    `buku_koin_${(K.cfg.situs.find(x => x.id === sid) || {}).nama || 'situs'}_${tgl}.csv`);
 }
 
-/* ---------------- UBAH / HAPUS ---------------- */
+/* ---------------- UBAH / HAPUS satu baris ---------------- */
 function kUbah(id){
-  const t = K.trx.find(x => x.id === id); if (!t) return;
-  modal(`<h2>Ubah transaksi</h2>
-    <label>Situs</label><select id="eSitus">${K.cfg.situs.map(x => `<option value="${x.id}" ${x.id === t.situsId ? 'selected' : ''}>${esc(x.nama)}</option>`).join('')}</select>
-    <label>Jenis</label><select id="eJenis">${[...K_PILIHAN, ...(K_JENIS[t.jenis] && K_JENIS[t.jenis].lama ? [t.jenis] : [])].map(k => `<option value="${k}" ${k === t.jenis ? 'selected' : ''}>${K_JENIS[k].label}</option>`).join('')}</select>
+  const t = K.trx.find(x => x.id === id); if (!t || !kBolehUbah(t)) return;
+  const jenisPilih = [...K_PILIHAN, ...(K_JENIS[t.jenis] && K_JENIS[t.jenis].lama ? [t.jenis] : [])];
+  modal(`<h2>Ubah catatan</h2>
+    <p class="muted" style="margin-bottom:6px">${esc(t.situsNama)} · ${esc(kNamaShift(t))} · ${fmtTglPendek(t.tanggal)}</p>
+    <label>Jenis</label><select id="eJenis">${jenisPilih.map(k => `<option value="${k}" ${k === t.jenis ? 'selected' : ''}>${K_JENIS[k].label}</option>`).join('')}</select>
+    <label>Shift</label><select id="eShift">${kShifts().map(s => `<option value="${s.id}" ${s.id === t.shiftId ? 'selected' : ''}>${esc(s.nama)}</option>`).join('')}</select>
     <label>Nominal ${t.jenis === 'koreksi' ? '(pakai tanda minus untuk mengurangi koin)' : ''}</label>
     <input id="eNom" inputmode="numeric" value="${t.jenis === 'koreksi' ? t.efek : t.nominal}">
     ${K.boleh.kelola ? `<label>Tanggal</label><input id="eTgl" type="date" value="${t.tanggal}" max="${K.hari}">` : ''}
-    <label>Player / ID</label><input id="ePlayer" maxlength="40" value="${esc(t.player)}">
     <label>Catatan</label><input id="eCat" maxlength="200" value="${esc(t.catatan)}">
     <div class="row" style="margin-top:14px">
       <button class="btn ghost danger-t" onclick="kHapus('${t.id}')">Hapus</button>
@@ -237,26 +380,29 @@ async function kSimpanUbah(id){
   if (!n) return toast('Nominal tidak valid');
   const b = $('#eBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
   try {
-    const baru = await KDB().kasirPut({ id, situsId: $('#eSitus').value, jenis, nominal: n, tanggal: $('#eTgl') ? $('#eTgl').value : t.tanggal,
-      player: $('#ePlayer').value.trim(), catatan: $('#eCat').value.trim() });
+    const baru = await KDB().kasirPut({ id, situsId: t.situsId, shiftId: $('#eShift').value, jenis, nominal: n,
+      tanggal: $('#eTgl') ? $('#eTgl').value : t.tanggal, player: t.player, catatan: $('#eCat').value.trim() });
     K.trx[K.trx.findIndex(x => x.id === id)] = baru;
-    closeModal(); toast('Transaksi diubah'); render();
+    if (S.kLap) S.kLap.kunci = null;
+    closeModal(); toast('Catatan diubah'); render();
   } catch (e) { b.disabled = false; b.textContent = 'Simpan'; toast(e.message); }
 }
 async function kHapus(id){
   const t = K.trx.find(x => x.id === id); if (!t) return;
-  if (!confirm(`Hapus ${K_JENIS[t.jenis].label} ${fmtKoin(Math.abs(t.efek))} (${t.situsNama})? Sisa koin akan dihitung ulang.`)) return;
-  try { await KDB().kasirHapus(id); K.trx = K.trx.filter(x => x.id !== id); closeModal(); toast('Transaksi dihapus'); render(); }
+  if (!confirm(`Hapus ${K_JENIS[t.jenis].label} ${fmtKoin(Math.abs(t.efek))} (${t.situsNama}, ${kNamaShift(t)})? Sisa koin akan dihitung ulang.`)) return;
+  try { await KDB().kasirHapus(id); K.trx = K.trx.filter(x => x.id !== id); if (S.kLap) S.kLap.kunci = null; closeModal(); toast('Catatan dihapus'); render(); }
   catch (e) { toast(e.message); }
 }
 
-/* ---------------- REKAP ---------------- */
+/* ---------------- REKAP per hari per shift ---------------- */
 function kRekap(){
-  const tgl = S.kTgl || K.hari;
-  const baris = K.cfg.situs.map(x => ({ x, r: rekapHari(x.id, tgl) }));
-  const sum = c => baris.reduce((s, b) => s + (b.r.k[c] || 0), 0);
-  const adaAwal = baris.filter(b => b.r.awal != null);
+  const tgl = S.kTgl || K.hari, sid = S.kSitus, situs = K.cfg.situs.find(x => x.id === sid) || {};
+  const per = rekapShift(sid, tgl), hari = rekapHari(sid, tgl);
+  const semua = K.cfg.situs.map(x => ({ x, r: rekapHari(x.id, tgl) }));
+  const adaAwal = semua.filter(b => b.r.awal != null);
+  const sum = c => semua.reduce((s, b) => s + (b.r.k[c] || 0), 0);
   $('#sub').innerHTML = `
+    ${chipSitus('render()')}
     <div class="card">
       <div class="row" style="align-items:flex-end">
         <div><label>Tanggal</label><input type="date" value="${tgl}" max="${K.hari}" min="${K.dari}" onchange="S.kTgl=this.value;render()"></div>
@@ -264,81 +410,36 @@ function kRekap(){
       </div>
     </div>
     <div class="card">
-      <h2>Rekap koin ${fmtTgl(tgl)} <button class="btn ghost sm" style="margin-left:auto;flex:none" onclick="kUnduhRekap()">Unduh CSV</button></h2>
+      <h2>${esc(situs.nama || '')} · ${fmtTgl(tgl)} <button class="btn ghost sm" style="margin-left:auto;flex:none" onclick="kUnduhRekap()">Unduh CSV</button></h2>
+      <div class="k-tbl"><table>
+        <thead><tr><th>Shift</th><th>Koin awal</th>${K_KOLOM.map(([, l]) => `<th>${l}</th>`).join('')}<th>Sisa koin</th></tr></thead>
+        <tbody>${per.map(({ nama, r }) => `<tr><td><b>${esc(nama)}</b></td><td>${r.awal == null ? '—' : fmtKoin(r.awal)}</td>
+            ${K_KOLOM.map(([c, , t]) => kSel(r.k[c], t, 'td')).join('')}<td><b class="${r.akhir < 0 ? 'k-keluar' : ''}">${r.akhir == null ? '—' : fmtKoin(r.akhir)}</b></td></tr>`).join('')
+          || `<tr><td colspan="${K_KOLOM.length + 3}" class="muted">Belum ada laporan shift di tanggal ini</td></tr>`}</tbody>
+        ${per.length ? `<tfoot><tr><th>Total hari</th><th>${hari.awal == null ? '—' : fmtKoin(hari.awal)}</th>${K_KOLOM.map(([c, , t]) => kSel(hari.k[c], t, 'th')).join('')}
+          <th>${hari.akhir == null ? '—' : fmtKoin(hari.akhir)}</th></tr></tfoot>` : ''}
+      </table></div>
+      <div class="k-rumus-list">${per.filter(p => p.r.awal != null).map(({ nama, r }) => `<div><b>${esc(nama)}</b>: ${kRumus(r, true)}</div>`).join('')}</div>
+    </div>
+    ${K.cfg.situs.length > 1 ? `<div class="card"><h2>Semua situs · ${fmtTglPendek(tgl)}</h2>
       <div class="k-tbl"><table>
         <thead><tr><th>Situs</th><th>Awal</th>${K_KOLOM.map(([, l]) => `<th>${l}</th>`).join('')}<th>Sisa</th></tr></thead>
-        <tbody>${baris.map(({ x, r }) => `<tr>
-          <td><b>${esc(x.nama)}</b><div class="sub">${r.n} trx</div></td>
-          <td>${r.awal == null ? '—' : fmtKoin(r.awal)}</td>
-          ${K_KOLOM.map(([c, , t]) => kSel(r.k[c], t, 'td')).join('')}
-          <td><b class="${r.akhir < 0 ? 'k-keluar' : ''}">${r.akhir == null ? '—' : fmtKoin(r.akhir)}</b></td></tr>`).join('')}
-        </tbody>
-        ${K.cfg.situs.length > 1 ? `<tfoot><tr><th>Total</th><th>${adaAwal.length ? fmtKoin(adaAwal.reduce((s, b) => s + b.r.awal, 0)) : '—'}</th>
-          ${K_KOLOM.map(([c, , t]) => kSel(sum(c), t, 'th')).join('')}<th>${adaAwal.length ? fmtKoin(adaAwal.reduce((s, b) => s + b.r.akhir, 0)) : '—'}</th></tr></tfoot>` : ''}
-      </table></div>
-      <div class="k-rumus-list">${baris.filter(b => b.r.awal != null && b.r.n).map(({ x, r }) =>
-        `<div><b>${esc(x.nama)}</b>: ${kRumus(r, true)}</div>`).join('')}</div>
-    </div>
-    ${kRekapKasir(tgl)}`;
-}
-function kSel(v, t, tag){
-  if (!v) return `<${tag}>—</${tag}>`;
-  const minus = t < 0 || (t === 0 && v < 0);
-  return `<${tag} class="${minus ? 'k-keluar' : 'k-masuk'}">${minus ? '−' : '+'}${fmtKoin(Math.abs(v))}</${tag}>`;
-}
-function kRekapKasir(tgl){
-  const list = K.trx.filter(t => t.tanggal === tgl), per = {};
-  list.forEach(t => { const p = per[t.userId] || (per[t.userId] = { nama: t.nama, n: 0, dp: 0, wd: 0 }); p.n++;
-    const c = kKolomDari(t.jenis); if (c === 'dpq' || c === 'dpm') p.dp += Math.abs(t.efek); if (c === 'wdq' || c === 'wdm') p.wd += Math.abs(t.efek); });
-  const a = Object.values(per).sort((x, y) => y.n - x.n);
-  if (!a.length) return '';
-  return `<div class="card"><h2>Per kasir</h2><div class="k-tbl"><table>
-    <thead><tr><th>Kasir</th><th>Catatan</th><th>Total deposit</th><th>Total withdraw</th></tr></thead>
-    <tbody>${a.map(p => `<tr><td>${esc(p.nama)}</td><td>${p.n}</td><td class="k-keluar">${p.dp ? fmtKoin(p.dp) : '—'}</td><td class="k-masuk">${p.wd ? fmtKoin(p.wd) : '—'}</td></tr>`).join('')}</tbody>
-  </table></div></div>`;
+        <tbody>${semua.map(({ x, r }) => `<tr><td><b>${esc(x.nama)}</b></td><td>${r.awal == null ? '—' : fmtKoin(r.awal)}</td>
+          ${K_KOLOM.map(([c, , t]) => kSel(r.k[c], t, 'td')).join('')}<td><b class="${r.akhir < 0 ? 'k-keluar' : ''}">${r.akhir == null ? '—' : fmtKoin(r.akhir)}</b></td></tr>`).join('')}</tbody>
+        <tfoot><tr><th>Total</th><th>${adaAwal.length ? fmtKoin(adaAwal.reduce((s, b) => s + b.r.awal, 0)) : '—'}</th>${K_KOLOM.map(([c, , t]) => kSel(sum(c), t, 'th')).join('')}
+          <th>${adaAwal.length ? fmtKoin(adaAwal.reduce((s, b) => s + b.r.akhir, 0)) : '—'}</th></tr></tfoot>
+      </table></div></div>` : ''}`;
 }
 function kUnduhRekap(){
-  const tgl = S.kTgl || K.hari;
-  const rows = [['Tanggal', 'Situs', 'Awal', ...K_KOLOM.map(([, l]) => l), 'Sisa', 'Jumlah catatan'],
-    ...K.cfg.situs.map(x => { const r = rekapHari(x.id, tgl); return [tgl, x.nama, r.awal ?? '', ...K_KOLOM.map(([c]) => r.k[c]), r.akhir ?? '', r.n]; })];
-  kUnduhCsv(rows, `rekap_koin_${tgl}.csv`);
+  const tgl = S.kTgl || K.hari, rows = [['Tanggal', 'Situs', 'Shift', 'Koin awal', ...K_KOLOM.map(([, l]) => l), 'Sisa koin']];
+  K.cfg.situs.forEach(x => rekapShift(x.id, tgl).forEach(({ nama, r }) => rows.push([tgl, x.nama, nama, r.awal ?? '', ...K_KOLOM.map(([c]) => r.k[c]), r.akhir ?? ''])));
+  kUnduhCsv(rows, `rekap_shift_koin_${tgl}.csv`);
 }
 function kUnduhCsv(rows, nama){
   const csv = rows.map(a => a.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
   a.download = nama; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-}
-
-/* ---------------- RIWAYAT ---------------- */
-function kRiwayat(){
-  const tgl = S.kTgl || K.hari, sid = S.kSitus, jenis = S.kJenis || 'semua', q = (S.kCari || '').trim().toLowerCase();
-  const urut = K.trx.filter(t => t.situsId === sid && t.tanggal === tgl).sort((a, b) => a.waktu < b.waktu ? -1 : 1);
-  let jalan = koinAwal(sid, tgl);
-  const denganSisa = urut.map(t => { if (jalan != null) jalan += t.efek; return { t, sisa: jalan }; }).reverse();
-  const tampil = denganSisa.filter(({ t }) => (jenis === 'semua' || t.jenis === jenis) && (!q || [t.player, t.catatan, t.nama].join(' ').toLowerCase().includes(q)));
-  $('#sub').innerHTML = `
-    ${chipSitus('render()')}
-    <div class="card">
-      <div class="row" style="align-items:flex-end">
-        <div><label>Tanggal</label><input type="date" value="${tgl}" max="${K.hari}" min="${K.dari}" onchange="S.kTgl=this.value;render()"></div>
-        <div><label>Cari</label><input id="kCari" value="${esc(S.kCari || '')}" placeholder="Player, catatan, kasir…"
-          oninput="S.kCari=this.value;clearTimeout(S.kT);S.kT=setTimeout(()=>{render();const i=$('#kCari');i.focus();i.setSelectionRange(i.value.length,i.value.length)},350)"></div>
-      </div>
-      <div class="chips" style="margin:12px 0 0">${[['semua', 'Semua'], ...K_PILIHAN.map(k => [k, K_JENIS[k].pendek])].map(([k, l]) =>
-        `<button class="chip ${jenis === k ? 'on' : ''}" onclick="S.kJenis='${k}';render()">${l}</button>`).join('')}</div>
-    </div>
-    <div class="card"><h2>${tampil.length} transaksi
-      <button class="btn ghost sm" style="margin-left:auto;flex:none" onclick="kUnduhRiwayat()">Unduh CSV</button></h2>
-      ${tampil.length ? `<div class="list">${tampil.map(({ t, sisa }) => kBarisTrx(t, sisa)).join('')}</div>` : '<div class="empty">Tidak ada transaksi</div>'}
-      ${koinAwal(sid, tgl) != null ? `<p class="muted" style="font-size:12.5px;margin-top:10px">Koin awal hari itu: ${fmtKoin(koinAwal(sid, tgl))}. Kolom "sisa" = sisa koin setelah transaksi tersebut.</p>` : ''}
-    </div>`;
-}
-function kUnduhRiwayat(){
-  const tgl = S.kTgl || K.hari;
-  const list = K.trx.filter(t => t.tanggal === tgl).sort((a, b) => a.waktu < b.waktu ? -1 : 1);
-  kUnduhCsv([['Tanggal', 'Jam', 'Situs', 'Jenis', 'Efek koin', 'Player / ID', 'Catatan', 'Kasir'],
-    ...list.map(t => [t.tanggal, jamDari(t.waktu), t.situsNama, K_JENIS[t.jenis]?.label || t.jenis, t.efek, t.player, t.catatan, t.nama])], `transaksi_koin_${tgl}.csv`);
 }
 
 /* ---------------- PENGATURAN (Master) ---------------- */
@@ -348,7 +449,7 @@ function kAtur(){
   $('#sub').innerHTML = `
     <div class="card">
       <h2>Situs & saldo awal koin</h2>
-      <p class="muted" style="margin-bottom:10px">Isi sisa koin tiap situs pada awal tanggal mulai. Setelah itu sisa koin dihitung otomatis dari transaksi.</p>
+      <p class="muted" style="margin-bottom:10px">Isi sisa koin tiap situs pada awal tanggal mulai. Setelah itu sisa koin dihitung otomatis dari laporan shift.</p>
       ${c.situs.map((x, i) => `<div class="k-situs">
         <div><label>Nama situs</label><input value="${esc(x.nama)}" maxlength="40" oninput="S.kCfg.situs[${i}].nama=this.value"></div>
         <div><label>Saldo awal koin</label><input inputmode="numeric" value="${fmtKoin(x.saldoAwal)}" oninput="S.kCfg.situs[${i}].saldoAwal=angkaDari(this.value)*(/^[-−]/.test(this.value.trim())?-1:1)"></div>
@@ -364,6 +465,7 @@ function kAtur(){
           onchange="S.kCfg.penguji=this.checked?[...new Set([...S.kCfg.penguji,'${u.id}'])]:S.kCfg.penguji.filter(x=>x!=='${u.id}')">
           ${esc(u.nama)} <span class="muted">@${esc(u.username)} · ${ROLE_LABEL[peran(u)] || ''}</span></label>`).join('') : '<div class="empty">Belum ada akun lain</div>'}
     </div>
+    <p class="muted" style="font-size:12.5px;margin:0 0 10px">Daftar shift diambil dari menu Karyawan → Shift.</p>
     <div class="row">
       <button class="btn ghost" onclick="S.kCfg=null;render()">Batalkan perubahan</button>
       <button class="btn" id="kAturBtn" onclick="kSimpanAtur()">Simpan pengaturan</button>
@@ -375,21 +477,12 @@ async function kSimpanAtur(){
   if (!c.situs.length) return toast('Minimal satu situs');
   if (c.situs.some(x => !String(x.nama).trim())) return toast('Nama situs belum diisi');
   const b = $('#kAturBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
-  try { await KDB().kasirAtur(c); S.kCfg = null; K = null; toast('Pengaturan kasir disimpan'); render(); }
+  try { await KDB().kasirAtur(c); S.kCfg = null; K = null; if (S.kLap) S.kLap.kunci = null; toast('Pengaturan kasir disimpan'); render(); }
   catch (e) { b.disabled = false; b.textContent = 'Simpan pengaturan'; toast(e.message); }
 }
 
 // pratinjau: hapus data contoh di perangkat ini lalu isi ulang contoh awal
 function kResetContoh(){
   if (!confirm('Kembalikan data contoh ke awal (150.000 − 50.000 + 500.000)?')) return;
-  LS.del(P + 'kasirCfg2'); LS.del(P + 'kasirTrx2'); K = null; S.kCfg = null; render();
-}
-
-// "150.000 − 50.000 (DP QRIS) + 500.000 (WD QRIS) = 600.000"
-function kRumus(r, html){
-  let out = fmtKoin(r.awal);
-  K_KOLOM.forEach(([c, l, t]) => { const v = r.k[c]; if (!v) return;
-    const tanda = t === 0 ? (v < 0 ? '−' : '+') : (t < 0 ? '−' : '+');
-    out += ` ${tanda} ${fmtKoin(Math.abs(v))}` + (html ? ` <span class="muted">(${l})</span>` : ` (${l})`); });
-  return out + ' = ' + (html ? `<b>${fmtKoin(r.akhir)}</b>` : fmtKoin(r.akhir));
+  LS.del(P + 'kasirCfg3'); LS.del(P + 'kasirTrx3'); K = null; S.kCfg = null; S.kLap = null; render();
 }

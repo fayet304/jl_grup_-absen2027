@@ -287,3 +287,35 @@
   .k-lain{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:13px}
   .k-lain > span{margin-right:2px}
   .k-lain .chip{padding:6px 11px;font-size:12.5px}
+  /* laporan shift & buku koin */
+  .k-awal{margin:10px 0 4px;font-size:14px;color:var(--muted)}
+  .k-awal b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .k-lap{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+  .k-lap-item label{margin-top:8px;color:inherit;font-weight:600}
+  .k-lap-item label small{display:block;color:var(--muted);font-weight:500;font-size:11.5px}
+  .k-lap-item input{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;border-color:currentColor}
+  .k-lap-item.k-keluar input{border-color:rgba(248,113,113,.45)}
+  .k-lap-item.k-masuk input{border-color:rgba(74,222,128,.45)}
+  .k-hasil{margin-top:14px;padding:12px;border-radius:12px;background:var(--glass-2);font-size:13px;font-variant-numeric:tabular-nums;line-height:1.6}
+  .k-akhir{font-size:15px;color:var(--ink)}
+  .k-akhir b{font-size:20px;margin-left:6px}
+  .k-buku td,.k-buku th{font-size:13px}
+  .k-buku td:nth-child(2),.k-buku td:nth-child(3),.k-buku td:nth-child(4),.k-buku td:nth-child(5),.k-buku td:nth-child(6),
+  .k-buku th:nth-child(2),.k-buku th:nth-child(3),.k-buku th:nth-child(4),.k-buku th:nth-child(5),.k-buku th:nth-child(6){text-align:left}
+  .k-buku .k-cat{max-width:180px;white-space:normal}
+  .k-buku tr.k-last td{background:var(--glass-2);font-weight:600;text-align:right}
+  .k-buku tr.k-last td:last-child{color:var(--ink)}
+  .k-buku tr.k-klik{cursor:pointer}
+  .k-buku tr.k-klik:hover td{background:rgba(255,255,255,.04)}
+  .k-tbl table.k-buku{min-width:720px}
+  @media (max-width:420px){ .k-lap{grid-template-columns:1fr} }
+  .k-buku-hp{display:none}
+  @media (max-width:700px){
+    .k-buku-pc{display:none}
+    .k-buku-hp{display:flex;flex-direction:column}
+    .k-hp-row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}
+    .k-hp-row .name{font-size:14px;font-weight:600}
+    .k-hp-row.k-klik{cursor:pointer}
+    .k-hp-last{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--glass-2);font-size:13.5px;font-variant-numeric:tabular-nums;margin:4px 0}
+    .k-hp-last b{font-size:15px}
+  }

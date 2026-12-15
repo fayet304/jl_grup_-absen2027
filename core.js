@@ -521,7 +521,7 @@ function renderGagal(msg){
 function keluarPaksa(pesan){
   S.session = null; LS.del(P + 'session'); D = null; ME = null; closeModal();
   if (typeof K !== 'undefined') K = null;                          // data kasir akun sebelumnya tidak boleh terbawa
-  S.kForm = S.kCfg = S.kCari = null;
+  S.kForm = S.kCfg = S.kCari = S.kLap = S.kLain = null;
   if (pesan) toast(pesan, 7000);
   IP_TERAKHIR = null;
   render();
