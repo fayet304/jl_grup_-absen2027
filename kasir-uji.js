@@ -14,17 +14,24 @@ const K_JENIS = {
   wdq:     { label: 'Total withdraw QRIS',   pendek: 'WD QRIS',   ket: 'koin masuk',  tanda: 1,  cls: 'k-masuk',  laporan: true },
   dpm:     { label: 'Total deposit manual',  pendek: 'DP manual', ket: 'koin keluar', tanda: -1, cls: 'k-keluar', laporan: true },
   wdm:     { label: 'Total withdraw manual', pendek: 'WD manual', ket: 'koin masuk',  tanda: 1,  cls: 'k-masuk',  laporan: true },
+  dps:     { label: 'Deposit susulan',     pendek: 'DP susulan', ket: 'pengajuan tgl sebelumnya, sukses hari ini · koin keluar', tanda: -1, cls: 'k-keluar', laporan: true },
+  wds:     { label: 'Withdraw susulan',    pendek: 'WD susulan', ket: 'pengajuan tgl sebelumnya, sukses hari ini · koin masuk',  tanda: 1,  cls: 'k-masuk',  laporan: true },
+  aktual:  { label: 'Last coin provider',  pendek: 'Koin provider', ket: 'untuk dicocokkan', tanda: 0, cls: '', laporan: true, cek: true },
   isi:     { label: 'Isi koin',              pendek: 'Isi koin',  ket: 'tambah stok koin dari provider', tanda: 1, cls: 'k-masuk' },
   koreksi: { label: 'Koreksi',               pendek: 'Koreksi',   ket: 'penyesuaian selisih (+ / −)',     tanda: 0, cls: 'k-koreksi' },
   dp:      { label: 'Deposit',               pendek: 'Deposit',   ket: 'jenis lama', tanda: -1, cls: 'k-keluar', lama: true },
   wd:      { label: 'Withdraw',              pendek: 'Withdraw',  ket: 'jenis lama', tanda: 1,  cls: 'k-masuk',  lama: true }
 };
-const K_LAPORAN = ['dpq', 'wdq', 'dpm', 'wdm'];
-const K_URUT_JENIS = ['dpq', 'wdq', 'dpm', 'wdm', 'dp', 'wd', 'isi', 'koreksi'];
+const K_LAPORAN = ['dpq', 'wdq', 'dpm', 'wdm', 'dps', 'wds', 'aktual'];
+const K_OPERATE = ['dpq', 'wdq', 'dpm', 'wdm'], K_SUSULAN = ['dps', 'wds'];
+// urutan di buku koin: koin masuk dulu (supaya sisa sementara tidak minus), lalu koin keluar
+const K_URUT_JENIS = ['isi', 'wdq', 'wdm', 'wds', 'wd', 'dpq', 'dpm', 'dps', 'dp', 'koreksi'];
+const kGerak = t => t.jenis !== 'aktual';                       // baris "last coin provider" tidak mengubah koin
 // kolom rekap: jenis lama masuk ke kolom manual, isi + koreksi ke "Lainnya"
-const K_KOLOM = [['dpq', 'DP QRIS', -1], ['wdq', 'WD QRIS', 1], ['dpm', 'DP manual', -1], ['wdm', 'WD manual', 1], ['lain', 'Lainnya', 0]];
+const K_KOLOM = [['dpq', 'DP QRIS', -1], ['wdq', 'WD QRIS', 1], ['dpm', 'DP manual', -1], ['wdm', 'WD manual', 1],
+  ['dps', 'DP susulan', -1], ['wds', 'WD susulan', 1], ['lain', 'Lainnya', 0]];
 const kKolomDari = j => ({ dp: 'dpm', wd: 'wdm', isi: 'lain', koreksi: 'lain' })[j] || j;
-const K_PILIHAN = Object.keys(K_JENIS).filter(k => !K_JENIS[k].lama);
+const K_PILIHAN = Object.keys(K_JENIS).filter(k => !K_JENIS[k].lama && !K_JENIS[k].cek);
 
 let K = null, K_WAKTU = 0;
 // Pratinjau: server belum memakai Code.gs versi Kasir → Master melihat tampilan dengan data contoh di perangkat ini saja
@@ -81,8 +88,8 @@ Object.assign(DB_LOKAL, {
       if (!v) { if (i >= 0) a.splice(i, 1); return; }
       const lama = i >= 0 ? a[i] : null;
       const t = { id: lama ? lama.id : uid(), tanggal: d.tanggal, waktu: new Date().toISOString(), situsId: s.id, situsNama: s.nama,
-        jenis: j, nominal: v, efek: K_JENIS[j].tanda * v, player: '', catatan: d.catatan || '', nama: ME.nama, userId: ME.id,
-        diubah: lama ? 'sebelumnya ' + lama.nominal + ' oleh ' + lama.nama : '', shiftId: sh.id, shiftNama: sh.nama };
+        jenis: j, nominal: v, efek: j === 'aktual' ? 0 : K_JENIS[j].tanda * v, player: '', catatan: d.catatan || '', nama: ME.nama, userId: ME.id,
+        diubah: lama && lama.nominal !== v ? 'sebelumnya ' + lama.nominal + ' oleh ' + lama.nama : (lama ? lama.diubah : ''), shiftId: sh.id, shiftNama: sh.nama };
       if (i >= 0) a[i] = t; else a.push(t);
     });
     LS.set(P + 'kasirTrx3', a);
@@ -128,7 +135,7 @@ function kUrut(a, b){
 function kBuku(sid){
   const b = K && K.basis[sid]; if (!b) return [];
   let sisa = b.saldo;
-  return K.trx.filter(t => t.situsId === sid).sort(kUrut).map(t => {
+  return K.trx.filter(t => t.situsId === sid && kGerak(t)).sort(kUrut).map(t => {
     if (t.tanggal < b.tanggal) return { t, sisa: null };
     sisa += t.efek; return { t, sisa };
   });
@@ -146,7 +153,8 @@ function koinSebelumShift(sid, tgl, shiftId){
   return K.trx.reduce((s, t) => t.situsId === sid && t.tanggal === tgl && kShiftUrut(t.shiftId) < u ? s + t.efek : s, awal);
 }
 function kRingkas(list, awal){
-  const k = { dpq: 0, wdq: 0, dpm: 0, wdm: 0, lain: 0 };
+  const k = { dpq: 0, wdq: 0, dpm: 0, wdm: 0, dps: 0, wds: 0, lain: 0 };
+  list = list.filter(kGerak);
   list.forEach(t => { const c = kKolomDari(t.jenis); k[c] += c === 'lain' ? t.efek : Math.abs(t.efek); });
   const total = list.reduce((s, t) => s + t.efek, 0);
   return { awal, k, n: list.length, akhir: awal == null ? null : awal + total };
@@ -236,10 +244,12 @@ function kInput(){
           Isi dengan <b>total terbaru hari ini</b>; angka lama akan diganti.</div>`
         : `<div class="k-terbaru">Belum ada laporan ${L.tanggal === K.hari ? 'hari ini' : 'di tanggal ini'}. Isi dengan total sampai saat ini; siapa pun bisa memperbaruinya nanti.</div>`}
       <div class="k-awal">Koin awal hari: <b>${awal == null ? '—' : fmtKoin(awal)}</b></div>
-      <div class="k-lap">${K_LAPORAN.map(j => { const J = K_JENIS[j]; return `
-        <div class="k-lap-item ${J.cls}"><label>${J.label} <small>${J.ket}</small></label>
-          <input id="lap_${j}" inputmode="numeric" autocomplete="off" placeholder="0" value="${L.nilai[j] ? fmtKoin(L.nilai[j]) : ''}" oninput="kKetikLap('${j}',this)" onblur="this.value=S.kLap.nilai['${j}']?fmtKoin(S.kLap.nilai['${j}']):''" onfocus="this.value=fmtKetik(S.kLap.nilai['${j}']);setTimeout(()=>this.select(),0)"></div>`; }).join('')}
-      </div>
+      <div class="k-bagian">1 · Operate hari ini</div>
+      <div class="k-lap">${K_OPERATE.map(kKotak).join('')}</div>
+      <div class="k-bagian">2 · Susulan <small>pengajuan tanggal sebelumnya yang baru sukses hari ini (belum masuk angka Operate)</small></div>
+      <div class="k-lap">${K_SUSULAN.map(kKotak).join('')}</div>
+      <div class="k-bagian">3 · Cek dengan provider <small>opsional · isi Last Coin di provider saat ini</small></div>
+      <div class="k-lap k-lap-1">${kKotak('aktual')}</div>
       <label>Catatan (opsional)</label>
       <input id="kCat" maxlength="200" value="${esc(L.catatan || '')}" placeholder="mis. ada selisih 5,000 sedang dicek" oninput="S.kLap.catatan=this.value">
       <div class="k-hasil" id="kHasil"></div>
@@ -252,6 +262,12 @@ function kInput(){
     </div>`;
   kHitungLap();
 }
+function kKotak(j){
+  const J = K_JENIS[j], L = S.kLap;
+  return `<div class="k-lap-item ${J.cls}"><label>${J.cek ? J.label : J.label} <small>${J.ket}</small></label>
+    <input id="lap_${j}" inputmode="numeric" autocomplete="off" placeholder="0" value="${L.nilai[j] ? fmtKoin(L.nilai[j]) : ''}" oninput="kKetikLap('${j}',this)"
+      onblur="this.value=S.kLap.nilai['${j}']?fmtKoin(S.kLap.nilai['${j}']):''" onfocus="this.value=fmtKetik(S.kLap.nilai['${j}']);setTimeout(()=>this.select(),0)"></div>`;
+}
 function kKetikLap(j, el){
   const n = angkaDari(el.value); S.kLap.nilai[j] = n;
   if (!/\.\d{0,2}$/.test(el.value)) el.value = fmtKetik(n);     // biarkan ".00" yang sedang diketik
@@ -262,13 +278,24 @@ function kHitungLap(){
   const L = S.kLap, awal = koinAwal(S.kSitus, L.tanggal);
   if (awal == null) return el.innerHTML = '<span class="muted">Tanggal ini sebelum saldo awal situs.</span>';
   const lain = kLainHari(S.kSitus, L.tanggal).reduce((s, t) => s + t.efek, 0);
-  const r = { awal, k: { dpq: L.nilai.dpq || 0, wdq: L.nilai.wdq || 0, dpm: L.nilai.dpm || 0, wdm: L.nilai.wdm || 0, lain } };
-  r.akhir = awal - r.k.dpq + r.k.wdq - r.k.dpm + r.k.wdm + lain;
-  el.innerHTML = `<div class="k-akhir">Sisa koin <b class="${r.akhir < 0 ? 'k-keluar' : ''}">${fmtKoin(r.akhir)}</b></div><div class="muted">${kRumus(r, true)}</div>`;
+  const v = j => L.nilai[j] || 0;
+  const r = { awal, k: { dpq: v('dpq'), wdq: v('wdq'), dpm: v('dpm'), wdm: v('wdm'), dps: v('dps'), wds: v('wds'), lain } };
+  r.akhir = awal - r.k.dpq + r.k.wdq - r.k.dpm + r.k.wdm - r.k.dps + r.k.wds + lain;
+  el.innerHTML = `<div class="k-akhir">Sisa koin <b class="${r.akhir < 0 ? 'k-keluar' : ''}">${fmtKoin(r.akhir)}</b></div><div class="muted">${kRumus(r, true)}</div>
+    ${kCekProvider(r.akhir, v('aktual'))}`;
+}
+// bandingkan hitungan dengan Last Coin provider
+function kCekProvider(hitung, aktual){
+  if (!aktual) return '';
+  const sel = aktual - hitung;
+  return !sel ? `<div class="k-cek ok">✓ Cocok dengan provider (${fmtKoin(aktual)})</div>`
+    : `<div class="k-cek beda">Selisih <b>${fmtEfek(sel)}</b> dengan provider (${fmtKoin(aktual)}).
+       ${sel > 0 ? 'Koin di provider lebih banyak: kemungkinan ada <b>withdraw susulan</b> yang belum diisi, atau deposit yang terhitung berlebih.'
+                 : 'Koin di provider lebih sedikit: kemungkinan ada <b>deposit susulan</b> yang belum diisi, atau withdraw yang terhitung berlebih.'}</div>`;
 }
 async function kKirimLap(){
   const L = S.kLap, nilai = {}; K_LAPORAN.forEach(j => nilai[j] = L.nilai[j] || 0);
-  if (!L.ada.length && !K_LAPORAN.some(j => nilai[j])) return toast('Isi minimal satu total');
+  if (!L.ada.length && !K_LAPORAN.some(j => nilai[j] && j !== 'aktual')) return toast('Isi minimal satu total');
   const b = $('#kBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
   try {
     K = await KDB().kasirLaporan({ situsId: S.kSitus, shiftId: '', tanggal: L.tanggal, nilai, catatan: (L.catatan || '').trim() });
@@ -351,7 +378,7 @@ function kRiwayat(){
         <div class="k-hp-last"><span>Koin awal ${fmtTglPendek(tgl)}</span><b>${awal == null ? '—' : fmtKoin(awal)}</b></div>
       </div>
       ${tampil.length ? '' : '<div class="empty">Belum ada catatan di tanggal ini</div>'}
-      <p class="muted" style="font-size:12.5px;margin-top:10px">Sisa koin = sisa baris sebelumnya ± koin baris itu. Urutan: DP QRIS, WD QRIS, DP manual, WD manual, lalu isi koin / koreksi.
+      <p class="muted" style="font-size:12.5px;margin-top:10px">Sisa koin = sisa baris sebelumnya ± koin baris itu. Urutan: koin masuk (isi koin, withdraw) lalu koin keluar (deposit), koreksi terakhir.
         ${K.boleh.kelola ? 'Ketuk baris untuk mengubah.' : 'Ketuk baris milikmu (hari ini) untuk mengubah.'}</p>
     </div>`;
 }
@@ -409,7 +436,8 @@ function kHariList(){
 }
 function kRekap(){
   const sid = S.kSitus, situs = K.cfg.situs.find(x => x.id === sid) || {}, rentang = S.kRentang || '6';
-  const hari = kHariList().filter(t => t >= situs.mulai).map(t => ({ t, r: rekapHari(sid, t), baru: kLapHari(sid, t).sort((a, b) => b.waktu.localeCompare(a.waktu))[0] }));
+  const hari = kHariList().filter(t => t >= situs.mulai).map(t => { const lap = kLapHari(sid, t).sort((a, b) => b.waktu.localeCompare(a.waktu));
+    return { t, r: rekapHari(sid, t), baru: lap[0], akt: (lap.find(x => x.jenis === 'aktual') || {}).nominal }; });
   const tgl = S.kTgl || K.hari, semua = K.cfg.situs.map(x => ({ x, r: rekapHari(x.id, tgl) }));
   const adaAwal = semua.filter(b => b.r.awal != null), sum = c => semua.reduce((s, b) => s + (b.r.k[c] || 0), 0);
   $('#sub').innerHTML = `
@@ -420,13 +448,15 @@ function kRekap(){
         <button class="btn ghost sm" style="flex:none" onclick="kUnduhRekap()">Unduh CSV</button></h2>
       <div class="chips">${K_RENTANG.map(([k, l]) => `<button class="chip ${rentang === k ? 'on' : ''}" onclick="S.kRentang='${k}';render()">${l}</button>`).join('')}</div>
       <div class="k-tbl"><table>
-        <thead><tr><th>Tanggal</th><th>Koin awal</th>${K_KOLOM.map(([, l]) => `<th>${l}</th>`).join('')}<th>Sisa koin</th><th>Diperbarui</th></tr></thead>
-        <tbody>${hari.map(({ t, r, baru }) => `<tr class="k-klik" onclick="S.kTgl='${t}';setSub('kasir','riwayat')">
+        <thead><tr><th>Tanggal</th><th>Koin awal</th>${K_KOLOM.map(([, l]) => `<th>${l}</th>`).join('')}<th>Sisa koin</th><th>Koin provider</th><th>Selisih</th><th>Diperbarui</th></tr></thead>
+        <tbody>${hari.map(({ t, r, baru, akt }) => `<tr class="k-klik" onclick="S.kTgl='${t}';setSub('kasir','riwayat')">
             <td><b>${fmtTglPendek(t)}</b>${t === K.hari ? ' <span class="badge b-info">hari ini</span>' : ''}</td><td>${r.awal == null ? '—' : fmtKoin(r.awal)}</td>
             ${K_KOLOM.map(([c, , s]) => kSel(r.k[c], s, 'td')).join('')}
             <td><b class="${r.akhir < 0 ? 'k-keluar' : ''}">${r.akhir == null ? '—' : fmtKoin(r.akhir)}</b></td>
+            <td>${akt ? fmtKoin(akt) : '—'}</td>
+            <td>${!akt || r.akhir == null ? '—' : akt === r.akhir ? '<span class="k-masuk">✓ cocok</span>' : `<b class="k-keluar">${fmtEfek(akt - r.akhir)}</b>`}</td>
             <td class="k-oleh">${baru ? esc(baru.nama) + ' · ' + jamDari(baru.waktu) : '<span class="muted">belum ada</span>'}</td></tr>`).join('')
-          || `<tr><td colspan="${K_KOLOM.length + 4}" class="muted">Belum ada data</td></tr>`}</tbody>
+          || `<tr><td colspan="${K_KOLOM.length + 6}" class="muted">Belum ada data</td></tr>`}</tbody>
       </table></div>
       <p class="muted" style="font-size:12.5px;margin-top:10px">Ketuk satu hari untuk melihat buku koinnya. Sisa koin hari ini = koin awal besok.</p>
     </div>
@@ -441,9 +471,10 @@ function kRekap(){
       </table></div></div>` : ''}`;
 }
 function kUnduhRekap(){
-  const rows = [['Tanggal', 'Situs', 'Koin awal', ...K_KOLOM.map(([, l]) => l), 'Sisa koin', 'Terakhir diperbarui']];
-  K.cfg.situs.forEach(x => kHariList().filter(t => t >= x.mulai).forEach(t => { const r = rekapHari(x.id, t), b = kLapHari(x.id, t).sort((p, q) => q.waktu.localeCompare(p.waktu))[0];
-    rows.push([t, x.nama, r.awal ?? '', ...K_KOLOM.map(([c]) => r.k[c]), r.akhir ?? '', b ? b.nama + ' ' + jamDari(b.waktu) : '']); }));
+  const rows = [['Tanggal', 'Situs', 'Koin awal', ...K_KOLOM.map(([, l]) => l), 'Sisa koin', 'Koin provider', 'Selisih', 'Terakhir diperbarui']];
+  K.cfg.situs.forEach(x => kHariList().filter(t => t >= x.mulai).forEach(t => { const r = rekapHari(x.id, t), lap = kLapHari(x.id, t).sort((p, q) => q.waktu.localeCompare(p.waktu));
+    const b = lap[0], akt = (lap.find(y => y.jenis === 'aktual') || {}).nominal;
+    rows.push([t, x.nama, r.awal ?? '', ...K_KOLOM.map(([c]) => r.k[c]), r.akhir ?? '', akt || '', akt && r.akhir != null ? akt - r.akhir : '', b ? b.nama + ' ' + jamDari(b.waktu) : '']); }));
   kUnduhCsv(rows, `rekap_koin_${K.hari}.csv`);
 }
 function kUnduhCsv(rows, nama){
