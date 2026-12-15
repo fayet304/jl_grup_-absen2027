@@ -451,13 +451,19 @@ async function mulai(){
   const versi = typeof VERSI !== 'undefined' ? VERSI : '1';
   const files = typeof DAFTAR_MENU !== 'undefined' ? DAFTAR_MENU : [];
   // semua file menu diunduh bersamaan (lebih cepat), tetap dijalankan berurutan
-  await Promise.all(files.map(f => new Promise(res => {
+  // file yang gagal dimuat (mis. tepat saat web sedang diperbarui) dicoba sekali lagi
+  const muat = (f, ke) => new Promise(res => {
     const sc = document.createElement('script');
-    sc.src = f + '?v=' + versi; sc.async = false;
+    sc.src = f + '?v=' + versi + (ke ? '&ulang=' + Date.now() : ''); sc.async = false;
     sc.onload = res;
-    sc.onerror = () => { console.error('Gagal memuat ' + f); toast('File ' + f + ' tidak ditemukan'); res(); };
+    sc.onerror = () => {
+      sc.remove();
+      if (!ke) return setTimeout(() => muat(f, 1).then(res), 1500);
+      console.error('Gagal memuat ' + f); toast('File ' + f + ' gagal dimuat. Muat ulang halaman.'); res();
+    };
     document.body.appendChild(sc);
-  })));
+  });
+  await Promise.all(files.map(f => muat(f, 0)));
   if (!ONLINE) await seedLokal();
   render(true);
 }
