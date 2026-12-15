@@ -319,3 +319,8 @@
     .k-hp-last{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--glass-2);font-size:13.5px;font-variant-numeric:tabular-nums;margin:4px 0}
     .k-hp-last b{font-size:15px}
   }
+  .k-terbaru{font-size:13px;color:var(--muted);background:var(--glass-2);border-radius:10px;padding:9px 12px;margin:8px 0 2px;line-height:1.5}
+  .k-terbaru b{color:var(--ink)}
+  .k-oleh{white-space:nowrap;color:var(--muted);text-align:left !important}
+  .k-tbl tr.k-klik{cursor:pointer}
+  .k-tbl tr.k-klik:hover td{background:rgba(255,255,255,.04)}
