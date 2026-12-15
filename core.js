@@ -187,6 +187,7 @@ async function api(action, data = {}){
     try { j = await r.json(); } catch (e) { throw new Error('Balasan server tidak dikenali. Cek API_URL di menus.js.'); }
     if (!j.ok) {
       if (j.error === 'SESI_HABIS') { keluarPaksa('Sesi berakhir, silakan login lagi'); throw new Error('Sesi berakhir'); }
+      if (data.ip === '' && /Jaringan tidak bisa dicek/.test(j.error)) throw new Error(TIPS_IP);
       if (String(j.error).indexOf('IP_DITOLAK:') === 0) {
         const ip = String(j.error).split(':').slice(1).join(':');
         keluarPaksa(`Kamu otomatis keluar karena jaringan berubah (IP ${ip} tidak terdaftar). Login lagi dari jaringan kantor.`);
@@ -314,15 +315,34 @@ function ambilLokasi(){
   });
 }
 let IPCACHE = { ip: null, t: 0 };
+// IP publik (IPv4) ditanyakan ke beberapa layanan sekaligus; jawaban pertama yang valid dipakai.
+// Kalau satu layanan diblokir (pemblokir iklan, DNS pribadi, ISP), layanan lain tetap menjawab.
+// 1.1.1.1 berupa alamat angka, jadi tidak ikut terblokir oleh pemblokir berbasis DNS.
+const LAYANAN_IP = [
+  ['https://1.1.1.1/cdn-cgi/trace', t => (t.match(/^ip=(.+)$/m) || [])[1]],
+  ['https://api.ipify.org', t => t],
+  ['https://ipv4.icanhazip.com/', t => t],
+  ['https://checkip.amazonaws.com/', t => t],
+  ['https://www.cloudflare.com/cdn-cgi/trace', t => (t.match(/^ip=(.+)$/m) || [])[1]]
+];
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 async function ambilIP(){
   if (IPCACHE.ip && Date.now() - IPCACHE.t < 60000) return IPCACHE.ip;
-  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 7000);
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 8000);
   try {
-    const r = await fetch('https://api.ipify.org?format=json', { signal: ctl.signal, cache: 'no-store' });
-    const j = await r.json(); IPCACHE = { ip: j.ip, t: Date.now() }; return j.ip;
-  } catch (e) { throw new Error('IP tidak bisa dicek (cek internet)'); }
-  finally { clearTimeout(tm); }
+    const ip = await Promise.any(LAYANAN_IP.map(async ([url, ambil]) => {
+      const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+      if (!r.ok) throw new Error('status ' + r.status);
+      const v = String(ambil(await r.text()) || '').trim();
+      if (!IPV4.test(v)) throw new Error('bukan IPv4');
+      return v;
+    }));
+    IPCACHE = { ip, t: Date.now() };
+    return ip;
+  } catch (e) { throw new Error(TIPS_IP); }
+  finally { clearTimeout(tm); ctl.abort(); }
 }
+const TIPS_IP = 'IP jaringan tidak terbaca. Matikan pemblokir iklan / VPN / "DNS pribadi" di pengaturan HP, lalu coba lagi.';
 
 /* ---------- ikon ---------- */
 const sv = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
@@ -841,9 +861,12 @@ async function doLogin(e){
     let ip = '';
     if (S.infoLogin && S.infoLogin.ipLogin) {
       btn.textContent = 'Mengecek jaringan…';
-      try { ip = await ambilIP(); } catch (er) { throw new Error('Jaringan tidak bisa dicek. Pastikan internet aktif lalu coba lagi.'); }
+      try { ip = await ambilIP(); } catch (er) { ip = ''; }   // tetap kirim: server yang memutuskan (Master tetap bisa masuk)
+      btn.textContent = 'Memeriksa…';
     }
-    const r = await DB.login(u, await hash(p), ip);
+    let r;
+    try { r = await DB.login(u, await hash(p), ip); }
+    catch (er) { if (!ip && /Jaringan tidak bisa dicek/.test(er.message)) throw new Error(TIPS_IP); throw er; }
     S.session = { token: r.token, userId: r.userId }; LS.set(P + 'session', S.session);
     IP_TERAKHIR = ip || null;
     S.page = 'dashboard'; S.sub = {}; D = null;
