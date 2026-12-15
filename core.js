@@ -748,7 +748,7 @@ const IKON_BAGIKAN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const IKON_TAMBAH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:18px;height:18px;vertical-align:-3px"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>';
 function panduanIos(){
   const lain = IOS_BROWSER_LAIN;
-  modal(`<div style="text-align:center;margin-bottom:6px"><img src="apple-touch-icon.png" alt="" style="width:64px;height:64px;border-radius:15px;box-shadow:0 8px 20px rgba(0,0,0,.4)"></div>
+  modal(`<div style="text-align:center;margin-bottom:6px"><img src="apple-touch-icon.png?v=2" alt="" style="width:64px;height:64px;border-radius:15px;box-shadow:0 8px 20px rgba(0,0,0,.4)"></div>
     <h2 style="text-align:center;margin-bottom:4px">Pasang di iPhone / iPad</h2>
     <p class="muted" style="text-align:center;margin-bottom:14px">Aplikasi akan muncul di layar utama dan terbuka layar penuh, tanpa App Store.</p>
     ${lain ? `<div class="note">Kamu sedang membuka lewat aplikasi lain (bukan Safari). Salin alamat ini lalu buka di <b>Safari</b> dulu:
