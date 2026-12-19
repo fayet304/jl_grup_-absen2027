@@ -353,8 +353,10 @@
   #tsTeks{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
   /* ---------- Deposit Pending ---------- */
   .dp-bukti{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .dp-bukti .dp-pilih{flex:1 1 140px;flex-direction:column;gap:2px}
+  .dp-pilih small{font-weight:500;font-size:12px;opacity:.75}
   .dp-bukti img{max-height:160px;max-width:100%;border-radius:10px;border:1px solid var(--line)}
-  .dp-pilih{display:flex;align-items:center;justify-content:center;width:100%;padding:18px;border:1.5px dashed var(--line);border-radius:12px;cursor:pointer;color:var(--muted);font-weight:600;margin:0}
+  .dp-pilih{display:flex;align-items:center;justify-content:center;padding:18px;border:1.5px dashed var(--line);border-radius:12px;cursor:pointer;color:var(--muted);font-weight:600;margin:0}
   .dp-pilih input{display:none}
   .dp-kartu{padding:14px}
   .dp-isi{display:flex;gap:12px;align-items:flex-start}
