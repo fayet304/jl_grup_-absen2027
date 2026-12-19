@@ -89,7 +89,8 @@ async function pageDp(){
 /* ---------------- FORM AJUKAN ---------------- */
 function dpForm(){
   if (!DPK.situs.length) return $('#sub').innerHTML = '<div class="card empty">Belum ada daftar situs. Master bisa menambahkannya di Kasir → Pengaturan.</div>';
-  const f = S.dpForm || (S.dpForm = { situsId: DPK.situs[0].id, merchant: DPK.merchant[0], tgl: kDtLokal(new Date()) });
+  const f = S.dpForm || (S.dpForm = { situsId: DPK.situs[0].id, merchant: DPK.merchant[0], tgl: today() });
+  f.tgl = String(f.tgl || today()).slice(0, 10);
   $('#sub').innerHTML = `
     <div class="card">
       <h2>Ajukan deposit pending</h2>
@@ -106,7 +107,7 @@ function dpForm(){
         <div><label>Nominal</label><input id="dpNom" inputmode="numeric" placeholder="0" value="${dpKetik(f.nominal)}"
           oninput="S.dpForm.nominal=dpAngka(this.value);if(!/\\.\\d{0,2}$/.test(this.value))this.value=dpKetik(S.dpForm.nominal)"
           onblur="this.value=S.dpForm.nominal?dpFmt(S.dpForm.nominal):''"></div>
-        <div><label>Tanggal & jam transfer</label><input id="dpTgl" type="datetime-local" value="${esc(f.tgl || '')}" max="${kDtLokal(new Date())}"></div>
+        <div><label>Tanggal transfer</label><input id="dpTgl" type="date" value="${esc(f.tgl || '')}" max="${today()}"></div>
       </div>
       <label>Foto bukti transfer</label>
       <div class="dp-bukti">
@@ -150,14 +151,15 @@ async function dpKirim(){
   if (!String(f.player || '').trim()) return toast('Isi user ID pelanggan');
   if (!String(f.rrn || '').trim()) return toast('Isi RRN / Order ID');
   if (!f.nominal) return toast('Isi nominal');
-  if (!f.tgl) return toast('Isi tanggal & jam transfer');
+  if (!f.tgl) return toast('Isi tanggal transfer');
+  if (f.tgl > today()) return toast('Tanggal transfer tidak boleh di masa depan');
   if (!f.bukti) return toast('Lampirkan foto bukti transfer');
   const b = $('#dpBtn'); b.disabled = true; b.textContent = 'Mengirim…';
   try {
     const o = await DB.dpAjukan({ situsId: f.situsId, merchant: f.merchant, player: f.player.trim(), rrn: f.rrn.trim(), nominal: f.nominal,
-      tglTransfer: f.tgl.replace('T', ' '), bukti: f.bukti, catatan: (f.catatan || '').trim() });
+      tglTransfer: f.tgl.slice(0, 10), bukti: f.bukti, catatan: (f.catatan || '').trim() });
     DPK.list.unshift(o);
-    S.dpForm = { situsId: f.situsId, merchant: f.merchant, tgl: kDtLokal(new Date()) };
+    S.dpForm = { situsId: f.situsId, merchant: f.merchant, tgl: today() };
     toast('Terkirim ke atasan · menunggu push'); render();
   } catch (e) { b.disabled = false; b.textContent = 'Kirim ke atasan'; toast(e.message); }
 }
