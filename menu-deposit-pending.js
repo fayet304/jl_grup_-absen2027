@@ -1,5 +1,5 @@
 /* =====================================================================
-   MENU DEPOSIT PENDING (MODE UJI)
+   MENU DEPOSIT PENDING (akses per akun, dicentang Master)
    Pelanggan sudah bayar QRIS dan sukses, tapi koin belum masuk.
    Kasir mengisi form → atasan (hak "Push / tolak deposit pending", bawaan Leader + Master)
    menandai "Sudah di-push" atau "Tolak" dengan alasan.
@@ -84,7 +84,7 @@ async function pageDp(){
   const t = tabs('deppending', [...(DPK.boleh.push ? [['daftar', 'Daftar' + (nTunggu ? ` <span class="tab-n">${nTunggu}</span>` : '')], ['ajukan', 'Ajukan']]
       : [['ajukan', 'Ajukan'], ['daftar', 'Pengajuanku' + (nTunggu ? ` <span class="tab-n">${nTunggu}</span>` : '')]]),
     ...(DPK.boleh.atur ? [['atur', 'Pengaturan']] : [])]);
-  $('#main').innerHTML = `<div class="k-uji">🧪 <b>MODE UJI</b> · menu ini hanya terlihat oleh penguji. Karyawan lain belum melihatnya.</div>${t.html}<div id="sub"></div>`;
+  $('#main').innerHTML = `${t.html}<div id="sub"></div>`;
   ({ ajukan: dpForm, daftar: dpDaftar, atur: DPK.boleh.atur ? dpAturHtml : dpForm })[t.cur]();
   tengahkanAktif();
 }
@@ -275,8 +275,8 @@ function dpAturHtml(){
       <label>Hapus foto setelah (hari)</label>
       <input id="dpHapus" type="number" min="3" max="365" inputmode="numeric" value="${c.hapusHari}" oninput="S.dpCfg.hapusHari=Number(this.value)||30" style="max-width:160px">
     </div>
-    <div class="card"><h2>Penguji Deposit Pending</h2>
-      <p class="muted" style="margin-bottom:10px">Akun yang dicentang melihat menu ini selama mode uji. Master selalu bisa. Yang boleh push diatur di Karyawan → Role ("Push / tolak deposit pending").</p>
+    <div class="card"><h2>Akses menu Deposit Pending</h2>
+      <p class="muted" style="margin-bottom:10px">Hanya akun yang dicentang yang bisa melihat dan memakai menu ini. Master selalu bisa. Yang boleh push diatur di Karyawan → Role ("Push / tolak deposit pending").</p>
       ${calon.map(u => `<label class="check"><input type="checkbox" ${c.penguji.includes(u.id) ? 'checked' : ''}
         onchange="S.dpCfg.penguji=this.checked?[...new Set([...S.dpCfg.penguji,'${u.id}'])]:S.dpCfg.penguji.filter(x=>x!=='${u.id}')">
         ${esc(u.nama)} <span class="muted">@${esc(u.username)} · ${ROLE_LABEL[peran(u)] || ''}</span></label>`).join('') || '<div class="empty">Belum ada akun lain</div>'}
