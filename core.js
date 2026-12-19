@@ -490,6 +490,9 @@ async function render(muatUlang){
   const titik = m => m.id === 'absensi' && nTunggu ? `<i class="nav-n">${nTunggu}</i>` : m.id === 'deppending' && nDp ? `<i class="nav-n">${nDp}</i>` : '';
   const nav = m => `<button class="nav ${S.page === m.id ? 'on' : ''} ${m.id === 'logout' ? 'out' : ''}" onclick="go('${m.id}')">${m.icon}${titik(m)}<span>${m.label}</span></button>`;
   const title = (MENUS.find(m => m.id === S.page) || {}).label || 'Absensi';
+  const nMerah = nTunggu + nDp;
+  // HP: satu tombol menu (☰) di samping profil → panel berisi semua menu
+  const ubin = m => `<button class="mnav-item ${S.page === m.id ? 'on' : ''}" onclick="tutupMenuHp();go('${m.id}')">${m.icon}${titik(m)}<span>${m.label}</span></button>`;
   $('#app').innerHTML = `
     <div class="shell">
       <aside class="side">
@@ -502,18 +505,31 @@ async function render(muatUlang){
           <div style="display:flex;gap:8px;align-items:center">
             ${ONLINE ? `<button class="me refresh" title="Muat ulang data" onclick="render(true)">⟳</button>` : ''}
             <button class="me" onclick="bukaProfil()">${avatar(ME)}<span>${esc(ME.nama.split(' ')[0])}</span></button>
+            <button class="me menu-hp" title="Menu" aria-label="Buka menu" onclick="bukaMenuHp()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+              ${nMerah ? `<i class="nav-n">${nMerah}</i>` : ''}</button>
           </div>
         </header>
         ${ONLINE ? '' : `<div class="mode-coba">Mode coba — data hanya tersimpan di HP ini</div>`}
         <main id="main"></main>
       </div>
-      <nav class="bottom">${menus.map(nav).join('')}</nav>
+      <div class="mnav" id="mnav" onclick="if(event.target===this)tutupMenuHp()">
+        <div class="mnav-panel" role="dialog" aria-label="Menu">
+          <div class="mnav-kepala">${avatar(ME)}<div class="grow"><b>${esc(ME.nama)}</b><small>${ROLE_LABEL[peran(ME)] || ''} · ${esc(D.settings.namaUsaha)}</small></div>
+            <button class="mnav-tutup" aria-label="Tutup menu" onclick="tutupMenuHp()">✕</button></div>
+          <div class="mnav-grid">${menus.filter(m => m.id !== 'logout').map(ubin).join('')}</div>
+          <button class="mnav-keluar" onclick="tutupMenuHp();go('logout')">${MENU_KELUAR.icon}<span>Keluar</span></button>
+        </div>
+      </div>
     </div>`;
   const menu = MENUS.find(m => m.id === S.page);
   if (menu) menu.render(); else $('#main').innerHTML = '<div class="card empty">Belum ada menu yang bisa kamu buka. Hubungi admin.</div>';
   tengahkanAktif();
   tick(); tickTimer = setInterval(tick, 1000);
 }
+function bukaMenuHp(){ const m = $('#mnav'); if (m) { m.classList.add('buka'); document.body.classList.add('mnav-buka'); } }
+function tutupMenuHp(){ const m = $('#mnav'); if (m) m.classList.remove('buka'); document.body.classList.remove('mnav-buka'); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') tutupMenuHp(); });
 // Tab / menu bawah yang sedang dibuka digeser ke tengah (kalau barisnya lebih lebar dari layar HP)
 function tengahkanAktif(){
   requestAnimationFrame(() => document.querySelectorAll('.tabs, nav.bottom').forEach(b => {
