@@ -16,7 +16,8 @@ const DEF_SETTINGS = {
 // Hak akses umum (bukan menu). Hak akses "buka menu" dibuat otomatis dari tiap file menu.
 const AKSES_UMUM = [
   { id: 'lihatSemua',  label: 'Lihat data semua karyawan',        akses: { leader: true, master: true } },
-  { id: 'setujuiIzin', label: 'Setujui / tolak izin tidak masuk', akses: { leader: true, master: true } }
+  { id: 'setujuiIzin', label: 'Setujui / tolak izin tidak masuk', akses: { leader: true, master: true } },
+  { id: 'pushDeposit', label: 'Push / tolak deposit pending',     akses: { leader: true, master: true } }
 ];
 // Urutan dari yang paling rendah. "master" selalu punya semua akses.
 const ROLE_LABEL = { staff: 'Staff', cs: 'CS', admin: 'Admin', leader: 'Leader', master: 'Master' };
@@ -230,6 +231,7 @@ async function muatData(){
   o.settings = Object.assign({}, DEF_SETTINGS, raw.settings || {});
   o.rolesRaw = raw.roles || {};
   o.kasirUji = raw.kasirUji === true;                  // boleh membuka Kasir versi uji (diputuskan server)
+  o.dp = raw.dp || { uji: false, tunggu: 0 };            // Deposit Pending (mode uji) + jumlah menunggu
   D = o; S.dimuat = Date.now();
   D.roles = gabungRole(o.rolesRaw);                    // setelah D terisi (perlu tahu versi role)
   if (raw.waktuServer) {
@@ -480,10 +482,12 @@ async function render(muatUlang){
   ME = D.users.find(u => u.id === S.session.userId && u.aktif !== false);
   if (!ME) return keluarPaksa('Akun tidak ditemukan atau dinonaktifkan');
   PERM = D.roles[peran(ME)] || {};
-  const menus = [...MENUS.filter(m => PERM[m.id]), MENU_KELUAR];
-  if (!PERM[S.page]) S.page = menus[0].id;
+  // menu bisa disembunyikan sementara (mis. mode uji) lewat tampil() di file menunya
+  const menus = [...MENUS.filter(m => PERM[m.id] && (!m.tampil || m.tampil())), MENU_KELUAR];
+  if (!menus.some(m => m.id === S.page)) S.page = menus[0].id;
   const nTunggu = (PERM.setujuiIzin && typeof cutiMenunggu === 'function') ? cutiMenunggu().length : 0;
-  const titik = m => m.id === 'absensi' && nTunggu ? `<i class="nav-n">${nTunggu}</i>` : '';
+  const nDp = (PERM.pushDeposit && D.dp && D.dp.tunggu) || 0;
+  const titik = m => m.id === 'absensi' && nTunggu ? `<i class="nav-n">${nTunggu}</i>` : m.id === 'deppending' && nDp ? `<i class="nav-n">${nDp}</i>` : '';
   const nav = m => `<button class="nav ${S.page === m.id ? 'on' : ''} ${m.id === 'logout' ? 'out' : ''}" onclick="go('${m.id}')">${m.icon}${titik(m)}<span>${m.label}</span></button>`;
   const title = (MENUS.find(m => m.id === S.page) || {}).label || 'Absensi';
   $('#app').innerHTML = `
@@ -528,6 +532,8 @@ function keluarPaksa(pesan){
   S.session = null; LS.del(P + 'session'); D = null; ME = null; closeModal();
   if (typeof K !== 'undefined') K = null;                          // data kasir akun sebelumnya tidak boleh terbawa
   S.kForm = S.kCfg = S.kCari = S.kLap = S.kLain = null;
+  if (typeof DPK !== 'undefined') DPK = null;                      // data deposit pending akun sebelumnya
+  S.dpForm = S.dpCfg = null;
   if (pesan) toast(pesan, 7000);
   IP_TERAKHIR = null;
   render();
