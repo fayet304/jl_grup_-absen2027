@@ -1,7 +1,7 @@
 /* =====================================================================
    MENU WITHDRAW PENDING (akses per akun, dicentang Master)
    Withdraw pelanggan yang tersangkut. Kasir mengisi form:
-   situs · tanggal · user ID · Order ID · jumlah.
+   situs · merchant QRIS · tanggal · user ID · Order ID · jumlah.
    Atasan (hak "Proses / tolak withdraw pending", bawaan Leader + Master)
    mengisi status: "Sudah diproses" atau "Ditolak" dengan alasan.
    ===================================================================== */
@@ -31,13 +31,13 @@ Object.assign(DB_LOKAL, {                                            // mode cob
     const situs = (LS.get(P + 'kasirCfg3', null) || { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n })) }).situs;
     const proses = !!PERM.prosesWithdraw;
     return { list: LS.get(P + 'wpList', []).filter(x => proses || x.userId === ME.id), situs: situs.map(x => ({ id: x.id, nama: x.nama })),
-      akses: cfg.akses, boleh: { proses, atur: peran(ME) === 'master' } };
+      merchant: Object.assign({ merchant: ['KitaTrust', 'XPAY'] }, LS.get(P + 'dpCfg', {})).merchant, akses: cfg.akses, boleh: { proses, atur: peran(ME) === 'master' } };
   },
   async wpAjukan(o){
     const a = LS.get(P + 'wpList', []);
     if (a.some(x => x.status !== 'ditolak' && x.orderId.toLowerCase() === String(o.orderId).trim().toLowerCase())) throw new Error('Order ID ini sudah diajukan');
     const s = (await this.wpAll()).situs.find(x => x.id === o.situsId);
-    const obj = { id: uid(), dibuat: new Date().toISOString(), situsId: o.situsId, situsNama: s ? s.nama : '', tanggal: o.tanggal, player: o.player,
+    const obj = { id: uid(), dibuat: new Date().toISOString(), situsId: o.situsId, situsNama: s ? s.nama : '', merchant: o.merchant, tanggal: o.tanggal, player: o.player,
       orderId: String(o.orderId).trim(), nominal: o.nominal, catatan: o.catatan, status: 'menunggu', userId: ME.id, namaUser: ME.nama };
     a.push(obj); LS.set(P + 'wpList', a); return obj;
   },
@@ -79,13 +79,16 @@ async function pageWp(){
 /* ---------------- FORM AJUKAN ---------------- */
 function wpForm(){
   if (!WPK.situs.length) return $('#sub').innerHTML = '<div class="card empty">Belum ada daftar situs. Master bisa menambahkannya di Kasir → Pengaturan.</div>';
-  const f = S.wpForm || (S.wpForm = { situsId: WPK.situs[0].id, tgl: today() });
+  const f = S.wpForm || (S.wpForm = { situsId: WPK.situs[0].id, merchant: WPK.merchant[0], tgl: today() });
+  if (!WPK.merchant.includes(f.merchant)) f.merchant = WPK.merchant[0];
   $('#sub').innerHTML = `
     <div class="card">
       <h2>Ajukan withdraw pending</h2>
       <p class="muted" style="margin-bottom:6px">Untuk withdraw pelanggan yang tersangkut / belum diterima.</p>
       <label>Situs</label>
       <div class="chips" style="margin-bottom:0">${WPK.situs.map(x => `<button class="chip ${f.situsId === x.id ? 'on' : ''}" onclick="S.wpForm.situsId='${x.id}';wpSimpanForm();render()">${esc(x.nama)}</button>`).join('')}</div>
+      <label>Merchant QRIS</label>
+      <div class="chips" style="margin-bottom:0">${WPK.merchant.map((m, i) => `<button class="chip ${f.merchant === m ? 'on' : ''}" onclick="S.wpForm.merchant=WPK.merchant[${i}];wpSimpanForm();render()">${esc(m)}</button>`).join('')}</div>
       <div class="row">
         <div><label>Tanggal</label><input id="wpTgl" type="date" value="${esc(f.tgl || '')}" max="${today()}"></div>
         <div><label>User ID pelanggan</label><input id="wpUser" maxlength="40" autocomplete="off" value="${esc(f.player || '')}"></div>
@@ -110,6 +113,7 @@ function wpSimpanForm(){
 async function wpKirim(){
   wpSimpanForm();
   const f = S.wpForm;
+  if (!f.merchant) return toast('Pilih merchant QRIS');
   if (!f.tgl) return toast('Isi tanggal');
   if (f.tgl > today()) return toast('Tanggal tidak boleh di masa depan');
   if (!String(f.player || '').trim()) return toast('Isi user ID pelanggan');
@@ -117,10 +121,10 @@ async function wpKirim(){
   if (!f.nominal) return toast('Isi jumlah');
   const b = $('#wpBtn'); b.disabled = true; b.textContent = 'Mengirim…';
   try {
-    const o = await DB.wpAjukan({ situsId: f.situsId, tanggal: f.tgl.slice(0, 10), player: f.player.trim(), orderId: f.orderId.trim(),
+    const o = await DB.wpAjukan({ situsId: f.situsId, merchant: f.merchant, tanggal: f.tgl.slice(0, 10), player: f.player.trim(), orderId: f.orderId.trim(),
       nominal: f.nominal, catatan: (f.catatan || '').trim() });
     WPK.list.unshift(o);
-    S.wpForm = { situsId: f.situsId, tgl: today() };
+    S.wpForm = { situsId: f.situsId, merchant: f.merchant, tgl: today() };
     toast('Terkirim ke atasan · menunggu diproses'); render();
   } catch (e) { b.disabled = false; b.textContent = 'Kirim ke atasan'; toast(e.message); }
 }
@@ -128,7 +132,7 @@ function wpRingkasSaya(){
   const saya = WPK.list.filter(x => x.userId === ME.id).sort((a, b) => b.dibuat.localeCompare(a.dibuat)).slice(0, 5);
   if (!saya.length) return '';
   return `<div class="card"><h2>Pengajuan terakhirku</h2><div class="list">${saya.map(x => `<div class="item">
-    <div class="grow"><div class="name">${esc(x.player)} · ${dpFmt(x.nominal)}</div><div class="sub">${esc(x.situsNama)} · Order ${esc(x.orderId)} · ${dpWaktu(x.dibuat)}</div>
+    <div class="grow"><div class="name">${esc(x.player)} · ${dpFmt(x.nominal)}</div><div class="sub">${esc(x.situsNama)}${x.merchant ? ' · ' + esc(x.merchant) : ''} · Order ${esc(x.orderId)} · ${dpWaktu(x.dibuat)}</div>
       ${x.catatanAtasan ? `<div class="sub catatan">Catatan atasan: ${esc(x.catatanAtasan)}</div>` : ''}</div>
     ${badge(WP_STATUS[x.status][0], WP_STATUS[x.status][1])}</div>`).join('')}</div></div>`;
 }
@@ -137,7 +141,7 @@ function wpRingkasSaya(){
 function wpDaftar(){
   const f = S.wpF || (S.wpF = 'menunggu'), q = (S.wpQ || '').trim().toLowerCase();
   const urut = WPK.list.slice().sort((a, b) => f === 'menunggu' ? a.dibuat.localeCompare(b.dibuat) : (b.diproses || b.dibuat).localeCompare(a.diproses || a.dibuat));
-  const list = urut.filter(x => (f === 'semua' || x.status === f) && (!q || [x.player, x.orderId, x.namaUser, x.situsNama].join(' ').toLowerCase().includes(q)));
+  const list = urut.filter(x => (f === 'semua' || x.status === f) && (!q || [x.player, x.orderId, x.namaUser, x.situsNama, x.merchant].join(' ').toLowerCase().includes(q)));
   const n = k => WPK.list.filter(x => x.status === k).length;
   const total = list.reduce((a, x) => a + x.nominal, 0);
   $('#sub').innerHTML = `
@@ -145,7 +149,7 @@ function wpDaftar(){
       `<button class="chip ${f === k ? 'on' : ''}" onclick="S.wpF='${k}';render()">${l} <b>${k === 'semua' ? WPK.list.length : n(k)}</b></button>`).join('')}</div>
     <div class="card">
       <div class="row" style="align-items:flex-end">
-        <div><label>Cari</label><input id="wpCari" value="${esc(S.wpQ || '')}" placeholder="User ID, Order ID, kasir, situs…"
+        <div><label>Cari</label><input id="wpCari" value="${esc(S.wpQ || '')}" placeholder="User ID, Order ID, kasir, situs, merchant…"
           oninput="S.wpQ=this.value;clearTimeout(S.wpT);S.wpT=setTimeout(()=>{render();const i=$('#wpCari');i.focus();i.setSelectionRange(i.value.length,i.value.length)},350)"></div>
         <div style="flex:none"><button class="btn ghost" onclick="WPK=null;render()">⟳ Muat ulang</button></div>
       </div>
@@ -165,7 +169,7 @@ function wpKartu(x){
     <div class="dp-baris"><span>Tanggal</span><b>${dpTglTf(x.tanggal)}</b></div>
     <div class="dp-baris"><span>User ID</span><b>${esc(x.player)}</b></div>
     <div class="dp-baris"><span>Order ID</span><b class="dp-rrn">${esc(x.orderId)}</b><button class="dp-salin" title="Salin" onclick="salinTeks(WPK.list.find(y=>y.id==='${x.id}').orderId).then(()=>toast('Order ID disalin'))">⧉</button></div>
-    <div class="dp-baris"><span>Situs</span><b>${esc(x.situsNama)}</b></div>
+    <div class="dp-baris"><span>Situs · QRIS</span><b>${esc(x.situsNama)}${x.merchant ? ' · ' + esc(x.merchant) : ''}</b></div>
     <div class="sub" style="margin-top:4px">Diajukan ${esc(x.namaUser)} · ${dpWaktu(x.dibuat)}${x.catatan ? ' · ' + esc(x.catatan) : ''}</div>
     ${x.oleh ? `<div class="sub ${x.status === 'ditolak' ? 'catatan' : ''}">${x.status === 'selesai' ? 'Diproses' : 'Ditolak'} oleh ${esc(x.oleh)} · ${dpWaktu(x.diproses)}${x.catatanAtasan ? ' · ' + esc(x.catatanAtasan) : ''}</div>` : ''}
     ${bisaProses || bisaBatal || info ? `<div class="dp-aksi">${info}
@@ -179,7 +183,7 @@ function wpProses(id, status){
   const x = WPK.list.find(y => y.id === id); if (!x) return;
   const tolak = status === 'ditolak';
   modal(`<h2>${tolak ? 'Tolak withdraw pending?' : 'Tandai sudah diproses?'}</h2>
-    <p class="muted" style="margin-bottom:10px"><b>${esc(x.player)}</b> · ${dpFmt(x.nominal)} · ${esc(x.situsNama)}<br>Order ${esc(x.orderId)} · tanggal ${dpTglTf(x.tanggal)}</p>
+    <p class="muted" style="margin-bottom:10px"><b>${esc(x.player)}</b> · ${dpFmt(x.nominal)} · ${esc(x.situsNama)}${x.merchant ? ' · ' + esc(x.merchant) : ''}<br>Order ${esc(x.orderId)} · tanggal ${dpTglTf(x.tanggal)}</p>
     <label>${tolak ? 'Alasan penolakan (wajib)' : 'Catatan (opsional)'}</label>
     <textarea id="wpCatA" maxlength="200" placeholder="${tolak ? 'mis. Order ID tidak ditemukan' : 'mis. sudah dikirim ulang jam 14:05'}"></textarea>
     <div class="row" style="margin-top:14px"><button class="btn ghost" onclick="closeModal()">Batal</button>
@@ -214,7 +218,7 @@ function wpAturHtml(){
         onchange="S.wpCfg.akses=this.checked?[...new Set([...S.wpCfg.akses,'${u.id}'])]:S.wpCfg.akses.filter(x=>x!=='${u.id}')">
         ${esc(u.nama)} <span class="muted">@${esc(u.username)} · ${ROLE_LABEL[peran(u)] || ''}</span></label>`).join('') || '<div class="empty">Belum ada akun lain</div>'}
     </div>
-    <p class="muted" style="font-size:12.5px;margin:0 0 10px">Daftar situs diambil dari Kasir → Pengaturan.</p>
+    <p class="muted" style="font-size:12.5px;margin:0 0 10px">Daftar situs diambil dari Kasir → Pengaturan. Daftar merchant QRIS sama dengan Deposit Pending → Pengaturan.</p>
     <div class="row"><button class="btn ghost" onclick="S.wpCfg=null;render()">Batalkan perubahan</button>
       <button class="btn" id="wpABtn" onclick="wpSimpanAtur()">Simpan pengaturan</button></div>`;
 }

@@ -267,7 +267,7 @@ function dpAturHtml(){
   const calon = D.users.filter(u => !u.menunggu && u.aktif !== false && peran(u) !== 'master').sort((a, b) => a.nama.localeCompare(b.nama));
   $('#sub').innerHTML = `
     <div class="card"><h2>Merchant QRIS</h2>
-      <p class="muted" style="margin-bottom:6px">Satu merchant per baris.</p>
+      <p class="muted" style="margin-bottom:6px">Satu merchant per baris. Daftar ini juga dipakai di menu Withdraw Pending.</p>
       <textarea id="dpMerch" rows="4" oninput="S.dpCfg.merchant=this.value.split('\\n').map(x=>x.trim()).filter(Boolean)">${esc(c.merchant.join('\n'))}</textarea>
     </div>
     <div class="card"><h2>Foto bukti</h2>
