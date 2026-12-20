@@ -1,0 +1,225 @@
+/* =====================================================================
+   MENU WITHDRAW PENDING (akses per akun, dicentang Master)
+   Withdraw pelanggan yang tersangkut. Kasir mengisi form:
+   situs · tanggal · user ID · Order ID · jumlah.
+   Atasan (hak "Proses / tolak withdraw pending", bawaan Leader + Master)
+   mengisi status: "Sudah diproses" atau "Ditolak" dengan alasan.
+   ===================================================================== */
+daftarMenu({
+  id: 'wdpending', label: 'Withdraw Pending', urutan: 43,
+  icon: sv('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18"/><path d="M16.5 17.6v-5.2M14.3 14.6l2.2 2.2 2.2-2.2"/>'),
+  akses: { staff: true, cs: true, admin: true, leader: true, master: true },
+  tampil: () => bolehWp(),
+  render: pageWp
+});
+
+let WPK = null, WPK_WAKTU = 0;
+const WP_STATUS = { menunggu: ['Menunggu', 'b-warn'], selesai: ['Sudah diproses', 'b-ok'], ditolak: ['Ditolak', 'b-bad'] };
+function bolehWp(){ return !!(D && ME && ((D.wp && D.wp.boleh) || peran(ME) === 'master')); }
+
+/* ---------------- jalur data ---------------- */
+Object.assign(DB_ONLINE, {
+  wpAll:    ()                    => api('wpAll'),
+  wpAjukan: o                     => api('wpAjukan', { obj: o }),
+  wpProses: (id, status, catatan) => api('wpProses', { id, status, catatan }),
+  wpBatal:  id                    => api('wpBatal', { id }),
+  wpAtur:   d                     => api('wpAtur', { data: d })
+});
+Object.assign(DB_LOKAL, {                                            // mode coba: disimpan di perangkat ini
+  async wpAll(){
+    const cfg = Object.assign({ akses: [] }, LS.get(P + 'wpCfg', {}));
+    const situs = (LS.get(P + 'kasirCfg3', null) || { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n })) }).situs;
+    const proses = !!PERM.prosesWithdraw;
+    return { list: LS.get(P + 'wpList', []).filter(x => proses || x.userId === ME.id), situs: situs.map(x => ({ id: x.id, nama: x.nama })),
+      akses: cfg.akses, boleh: { proses, atur: peran(ME) === 'master' } };
+  },
+  async wpAjukan(o){
+    const a = LS.get(P + 'wpList', []);
+    if (a.some(x => x.status !== 'ditolak' && x.orderId.toLowerCase() === String(o.orderId).trim().toLowerCase())) throw new Error('Order ID ini sudah diajukan');
+    const s = (await this.wpAll()).situs.find(x => x.id === o.situsId);
+    const obj = { id: uid(), dibuat: new Date().toISOString(), situsId: o.situsId, situsNama: s ? s.nama : '', tanggal: o.tanggal, player: o.player,
+      orderId: String(o.orderId).trim(), nominal: o.nominal, catatan: o.catatan, status: 'menunggu', userId: ME.id, namaUser: ME.nama };
+    a.push(obj); LS.set(P + 'wpList', a); return obj;
+  },
+  async wpProses(id, status, catatan){
+    const a = LS.get(P + 'wpList', []), o = a.find(x => x.id === id); if (!o) throw new Error('Data tidak ditemukan');
+    Object.assign(o, { status, oleh: ME.nama, diproses: new Date().toISOString(), catatanAtasan: catatan || '' }); LS.set(P + 'wpList', a); return o;
+  },
+  async wpBatal(id){ LS.set(P + 'wpList', LS.get(P + 'wpList', []).filter(x => x.id !== id)); return true; },
+  async wpAtur(d){ LS.set(P + 'wpCfg', d); return d; }
+});
+
+async function muatWp(paksa){
+  if (WPK && !paksa && Date.now() - WPK_WAKTU < 20000) return WPK;
+  WPK = await DB.wpAll(); WPK_WAKTU = Date.now();
+  if (D.wp) D.wp.tunggu = WPK.boleh.proses ? WPK.list.filter(x => x.status === 'menunggu' && (x.userId !== ME.id || peran(ME) === 'master')).length : 0;
+  return WPK;
+}
+
+async function pageWp(){
+  if (!WPK) $('#main').innerHTML = '<div class="card empty">Memuat withdraw pending…</div>';
+  try { await muatWp(); }
+  catch (e) {
+    if (S.page !== 'wdpending') return;
+    const lama = /Aksi tidak dikenal/.test(e.message);
+    $('#main').innerHTML = `<div class="card empty">${lama ? 'Server belum memakai Code.gs versi Withdraw Pending.<br>Pasang Code.gs terbaru lalu Deploy → New version.' : esc(e.message)}
+      <br><br><button class="btn ghost sm" onclick="WPK=null;render()">Coba lagi</button></div>`;
+    return;
+  }
+  if (S.page !== 'wdpending') return;
+  const nTunggu = WPK.list.filter(x => x.status === 'menunggu').length;
+  const n = nTunggu ? ` <span class="tab-n">${nTunggu}</span>` : '';
+  const t = tabs('wdpending', [...(WPK.boleh.proses ? [['daftar', 'Daftar' + n], ['ajukan', 'Ajukan']] : [['ajukan', 'Ajukan'], ['daftar', 'Pengajuanku' + n]]),
+    ...(WPK.boleh.atur ? [['atur', 'Pengaturan']] : [])]);
+  $('#main').innerHTML = `${t.html}<div id="sub"></div>`;
+  ({ ajukan: wpForm, daftar: wpDaftar, atur: WPK.boleh.atur ? wpAturHtml : wpForm })[t.cur]();
+  tengahkanAktif();
+}
+
+/* ---------------- FORM AJUKAN ---------------- */
+function wpForm(){
+  if (!WPK.situs.length) return $('#sub').innerHTML = '<div class="card empty">Belum ada daftar situs. Master bisa menambahkannya di Kasir → Pengaturan.</div>';
+  const f = S.wpForm || (S.wpForm = { situsId: WPK.situs[0].id, tgl: today() });
+  $('#sub').innerHTML = `
+    <div class="card">
+      <h2>Ajukan withdraw pending</h2>
+      <p class="muted" style="margin-bottom:6px">Untuk withdraw pelanggan yang tersangkut / belum diterima.</p>
+      <label>Situs</label>
+      <div class="chips" style="margin-bottom:0">${WPK.situs.map(x => `<button class="chip ${f.situsId === x.id ? 'on' : ''}" onclick="S.wpForm.situsId='${x.id}';wpSimpanForm();render()">${esc(x.nama)}</button>`).join('')}</div>
+      <div class="row">
+        <div><label>Tanggal</label><input id="wpTgl" type="date" value="${esc(f.tgl || '')}" max="${today()}"></div>
+        <div><label>User ID pelanggan</label><input id="wpUser" maxlength="40" autocomplete="off" value="${esc(f.player || '')}"></div>
+      </div>
+      <div class="row">
+        <div><label>Order ID</label><input id="wpOrd" maxlength="60" autocomplete="off" value="${esc(f.orderId || '')}"></div>
+        <div><label>Jumlah</label><input id="wpNom" inputmode="numeric" placeholder="0" value="${dpKetik(f.nominal)}"
+          oninput="S.wpForm.nominal=dpAngka(this.value);if(!/\\.\\d{0,2}$/.test(this.value))this.value=dpKetik(S.wpForm.nominal)"
+          onblur="this.value=S.wpForm.nominal?dpFmt(S.wpForm.nominal):''"></div>
+      </div>
+      <label>Catatan (opsional)</label>
+      <input id="wpCat" maxlength="200" value="${esc(f.catatan || '')}" placeholder="mis. pelanggan sudah komplain lewat chat">
+      <p class="muted" style="font-size:12.5px;margin:8px 0 0">Status diisi atasan setelah dicek: <b>Sudah diproses</b> atau <b>Ditolak</b>.</p>
+      <button class="btn" id="wpBtn" style="margin-top:14px" onclick="wpKirim()">Kirim ke atasan</button>
+    </div>
+    ${wpRingkasSaya()}`;
+}
+function wpSimpanForm(){
+  const f = S.wpForm, v = id => $(id) ? $(id).value : undefined;
+  if (v('#wpUser') !== undefined) { f.player = v('#wpUser'); f.orderId = v('#wpOrd'); f.tgl = v('#wpTgl'); f.catatan = v('#wpCat'); }
+}
+async function wpKirim(){
+  wpSimpanForm();
+  const f = S.wpForm;
+  if (!f.tgl) return toast('Isi tanggal');
+  if (f.tgl > today()) return toast('Tanggal tidak boleh di masa depan');
+  if (!String(f.player || '').trim()) return toast('Isi user ID pelanggan');
+  if (!String(f.orderId || '').trim()) return toast('Isi Order ID');
+  if (!f.nominal) return toast('Isi jumlah');
+  const b = $('#wpBtn'); b.disabled = true; b.textContent = 'Mengirim…';
+  try {
+    const o = await DB.wpAjukan({ situsId: f.situsId, tanggal: f.tgl.slice(0, 10), player: f.player.trim(), orderId: f.orderId.trim(),
+      nominal: f.nominal, catatan: (f.catatan || '').trim() });
+    WPK.list.unshift(o);
+    S.wpForm = { situsId: f.situsId, tgl: today() };
+    toast('Terkirim ke atasan · menunggu diproses'); render();
+  } catch (e) { b.disabled = false; b.textContent = 'Kirim ke atasan'; toast(e.message); }
+}
+function wpRingkasSaya(){
+  const saya = WPK.list.filter(x => x.userId === ME.id).sort((a, b) => b.dibuat.localeCompare(a.dibuat)).slice(0, 5);
+  if (!saya.length) return '';
+  return `<div class="card"><h2>Pengajuan terakhirku</h2><div class="list">${saya.map(x => `<div class="item">
+    <div class="grow"><div class="name">${esc(x.player)} · ${dpFmt(x.nominal)}</div><div class="sub">${esc(x.situsNama)} · Order ${esc(x.orderId)} · ${dpWaktu(x.dibuat)}</div>
+      ${x.catatanAtasan ? `<div class="sub catatan">Catatan atasan: ${esc(x.catatanAtasan)}</div>` : ''}</div>
+    ${badge(WP_STATUS[x.status][0], WP_STATUS[x.status][1])}</div>`).join('')}</div></div>`;
+}
+
+/* ---------------- DAFTAR ---------------- */
+function wpDaftar(){
+  const f = S.wpF || (S.wpF = 'menunggu'), q = (S.wpQ || '').trim().toLowerCase();
+  const urut = WPK.list.slice().sort((a, b) => f === 'menunggu' ? a.dibuat.localeCompare(b.dibuat) : (b.diproses || b.dibuat).localeCompare(a.diproses || a.dibuat));
+  const list = urut.filter(x => (f === 'semua' || x.status === f) && (!q || [x.player, x.orderId, x.namaUser, x.situsNama].join(' ').toLowerCase().includes(q)));
+  const n = k => WPK.list.filter(x => x.status === k).length;
+  const total = list.reduce((a, x) => a + x.nominal, 0);
+  $('#sub').innerHTML = `
+    <div class="chips">${[['menunggu', 'Menunggu'], ['selesai', 'Sudah diproses'], ['ditolak', 'Ditolak'], ['semua', 'Semua']].map(([k, l]) =>
+      `<button class="chip ${f === k ? 'on' : ''}" onclick="S.wpF='${k}';render()">${l} <b>${k === 'semua' ? WPK.list.length : n(k)}</b></button>`).join('')}</div>
+    <div class="card">
+      <div class="row" style="align-items:flex-end">
+        <div><label>Cari</label><input id="wpCari" value="${esc(S.wpQ || '')}" placeholder="User ID, Order ID, kasir, situs…"
+          oninput="S.wpQ=this.value;clearTimeout(S.wpT);S.wpT=setTimeout(()=>{render();const i=$('#wpCari');i.focus();i.setSelectionRange(i.value.length,i.value.length)},350)"></div>
+        <div style="flex:none"><button class="btn ghost" onclick="WPK=null;render()">⟳ Muat ulang</button></div>
+      </div>
+      <div class="muted" style="margin-top:10px;font-size:13px">${list.length} pengajuan · total <b style="color:var(--ink)">${dpFmt(total)}</b></div>
+    </div>
+    ${list.length ? list.map(wpKartu).join('') : `<div class="card empty">${f === 'menunggu' ? 'Tidak ada withdraw pending yang menunggu 👍' : 'Belum ada data'}</div>`}
+    <p class="muted" style="font-size:12.5px">Data: yang masih menunggu + yang diproses ±45 hari terakhir. Semua data juga ada di sheet "withdraw_pending".</p>`;
+}
+function wpKartu(x){
+  const [lbl, cls] = WP_STATUS[x.status] || [x.status, ''];
+  const sendiri = x.userId === ME.id && peran(ME) !== 'master';
+  const bisaProses = WPK.boleh.proses && x.status === 'menunggu' && !sendiri;
+  const bisaBatal = x.status === 'menunggu' && (x.userId === ME.id || peran(ME) === 'master');
+  const info = WPK.boleh.proses && x.status === 'menunggu' && sendiri ? '<span class="muted" style="font-size:12.5px;margin-right:auto;align-self:center">Pengajuanmu sendiri diproses atasan lain</span>' : '';
+  return `<div class="card dp-kartu">
+    <div class="dp-atas"><b class="dp-nom">${dpFmt(x.nominal)}</b>${badge(lbl, cls)}</div>
+    <div class="dp-baris"><span>Tanggal</span><b>${dpTglTf(x.tanggal)}</b></div>
+    <div class="dp-baris"><span>User ID</span><b>${esc(x.player)}</b></div>
+    <div class="dp-baris"><span>Order ID</span><b class="dp-rrn">${esc(x.orderId)}</b><button class="dp-salin" title="Salin" onclick="salinTeks(WPK.list.find(y=>y.id==='${x.id}').orderId).then(()=>toast('Order ID disalin'))">⧉</button></div>
+    <div class="dp-baris"><span>Situs</span><b>${esc(x.situsNama)}</b></div>
+    <div class="sub" style="margin-top:4px">Diajukan ${esc(x.namaUser)} · ${dpWaktu(x.dibuat)}${x.catatan ? ' · ' + esc(x.catatan) : ''}</div>
+    ${x.oleh ? `<div class="sub ${x.status === 'ditolak' ? 'catatan' : ''}">${x.status === 'selesai' ? 'Diproses' : 'Ditolak'} oleh ${esc(x.oleh)} · ${dpWaktu(x.diproses)}${x.catatanAtasan ? ' · ' + esc(x.catatanAtasan) : ''}</div>` : ''}
+    ${bisaProses || bisaBatal || info ? `<div class="dp-aksi">${info}
+      ${bisaBatal ? `<button class="btn ghost sm" onclick="wpBatal('${x.id}')">Batalkan</button>` : ''}
+      ${bisaProses ? `<button class="btn ghost sm danger-t" onclick="wpProses('${x.id}','ditolak')">Tolak</button>
+        <button class="btn sm" onclick="wpProses('${x.id}','selesai')">✓ Sudah diproses</button>` : ''}
+    </div>` : ''}
+  </div>`;
+}
+function wpProses(id, status){
+  const x = WPK.list.find(y => y.id === id); if (!x) return;
+  const tolak = status === 'ditolak';
+  modal(`<h2>${tolak ? 'Tolak withdraw pending?' : 'Tandai sudah diproses?'}</h2>
+    <p class="muted" style="margin-bottom:10px"><b>${esc(x.player)}</b> · ${dpFmt(x.nominal)} · ${esc(x.situsNama)}<br>Order ${esc(x.orderId)} · tanggal ${dpTglTf(x.tanggal)}</p>
+    <label>${tolak ? 'Alasan penolakan (wajib)' : 'Catatan (opsional)'}</label>
+    <textarea id="wpCatA" maxlength="200" placeholder="${tolak ? 'mis. Order ID tidak ditemukan' : 'mis. sudah dikirim ulang jam 14:05'}"></textarea>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" onclick="closeModal()">Batal</button>
+      <button class="btn ${tolak ? 'danger' : ''}" id="wpPBtn" onclick="wpKirimProses('${x.id}','${status}')">${tolak ? 'Tolak' : '✓ Sudah diproses'}</button></div>`);
+}
+async function wpKirimProses(id, status){
+  const catatan = $('#wpCatA').value.trim();
+  if (status === 'ditolak' && !catatan) return toast('Tulis alasan penolakan');
+  const b = $('#wpPBtn'); b.disabled = true; b.textContent = 'Menyimpan…';
+  try {
+    const o = await DB.wpProses(id, status, catatan);
+    WPK.list[WPK.list.findIndex(y => y.id === id)] = o;
+    if (D.wp && D.wp.tunggu) D.wp.tunggu--;
+    closeModal(); toast(status === 'selesai' ? 'Ditandai sudah diproses' : 'Pengajuan ditolak'); render();
+  } catch (e) { b.disabled = false; b.textContent = status === 'selesai' ? '✓ Sudah diproses' : 'Tolak'; toast(e.message); if (/sudah diproses/.test(e.message)) { closeModal(); WPK = null; render(); } }
+}
+async function wpBatal(id){
+  const x = WPK.list.find(y => y.id === id); if (!x) return;
+  if (!confirm(`Batalkan pengajuan ${x.player} · ${dpFmt(x.nominal)}?`)) return;
+  try { await DB.wpBatal(id); WPK.list = WPK.list.filter(y => y.id !== id); toast('Pengajuan dibatalkan'); render(); }
+  catch (e) { toast(e.message); }
+}
+
+/* ---------------- PENGATURAN (Master) ---------------- */
+function wpAturHtml(){
+  const c = S.wpCfg || (S.wpCfg = { akses: (WPK.akses || []).slice() });
+  const calon = D.users.filter(u => !u.menunggu && u.aktif !== false && peran(u) !== 'master').sort((a, b) => a.nama.localeCompare(b.nama));
+  $('#sub').innerHTML = `
+    <div class="card"><h2>Akses menu Withdraw Pending</h2>
+      <p class="muted" style="margin-bottom:10px">Hanya akun yang dicentang yang bisa melihat dan memakai menu ini. Master selalu bisa. Yang boleh mengisi status diatur di Karyawan → Role ("Proses / tolak withdraw pending").</p>
+      ${calon.map(u => `<label class="check"><input type="checkbox" ${c.akses.includes(u.id) ? 'checked' : ''}
+        onchange="S.wpCfg.akses=this.checked?[...new Set([...S.wpCfg.akses,'${u.id}'])]:S.wpCfg.akses.filter(x=>x!=='${u.id}')">
+        ${esc(u.nama)} <span class="muted">@${esc(u.username)} · ${ROLE_LABEL[peran(u)] || ''}</span></label>`).join('') || '<div class="empty">Belum ada akun lain</div>'}
+    </div>
+    <p class="muted" style="font-size:12.5px;margin:0 0 10px">Daftar situs diambil dari Kasir → Pengaturan.</p>
+    <div class="row"><button class="btn ghost" onclick="S.wpCfg=null;render()">Batalkan perubahan</button>
+      <button class="btn" id="wpABtn" onclick="wpSimpanAtur()">Simpan pengaturan</button></div>`;
+}
+async function wpSimpanAtur(){
+  const b = $('#wpABtn'); b.disabled = true; b.textContent = 'Menyimpan…';
+  try { await DB.wpAtur(S.wpCfg); S.wpCfg = null; WPK = null; toast('Pengaturan disimpan'); render(); }
+  catch (e) { b.disabled = false; b.textContent = 'Simpan pengaturan'; toast(e.message); }
+}

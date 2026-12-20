@@ -17,7 +17,8 @@ const DEF_SETTINGS = {
 const AKSES_UMUM = [
   { id: 'lihatSemua',  label: 'Lihat data semua karyawan',        akses: { leader: true, master: true } },
   { id: 'setujuiIzin', label: 'Setujui / tolak izin tidak masuk', akses: { leader: true, master: true } },
-  { id: 'pushDeposit', label: 'Push / tolak deposit pending',     akses: { leader: true, master: true } }
+  { id: 'pushDeposit', label: 'Push / tolak deposit pending',     akses: { leader: true, master: true } },
+  { id: 'prosesWithdraw', label: 'Proses / tolak withdraw pending', akses: { leader: true, master: true } }
 ];
 // Urutan dari yang paling rendah. "master" selalu punya semua akses.
 const ROLE_LABEL = { staff: 'Staff', cs: 'CS', admin: 'Admin', leader: 'Leader', master: 'Master' };
@@ -231,7 +232,8 @@ async function muatData(){
   o.settings = Object.assign({}, DEF_SETTINGS, raw.settings || {});
   o.rolesRaw = raw.roles || {};
   o.kasirUji = raw.kasirUji === true;                  // boleh membuka Kasir versi uji (diputuskan server)
-  o.dp = raw.dp || { uji: false, tunggu: 0 };            // Deposit Pending (mode uji) + jumlah menunggu
+  o.dp = raw.dp || { uji: false, tunggu: 0 };
+  o.wp = raw.wp || { boleh: false, tunggu: 0 };            // Withdraw Pending: boleh lihat + jumlah menunggu            // Deposit Pending (mode uji) + jumlah menunggu
   D = o; S.dimuat = Date.now();
   D.roles = gabungRole(o.rolesRaw);                    // setelah D terisi (perlu tahu versi role)
   if (raw.waktuServer) {
@@ -487,10 +489,12 @@ async function render(muatUlang){
   if (!menus.some(m => m.id === S.page)) S.page = menus[0].id;
   const nTunggu = (PERM.setujuiIzin && typeof cutiMenunggu === 'function') ? cutiMenunggu().length : 0;
   const nDp = (PERM.pushDeposit && D.dp && D.dp.tunggu) || 0;
-  const titik = m => m.id === 'absensi' && nTunggu ? `<i class="nav-n">${nTunggu}</i>` : m.id === 'deppending' && nDp ? `<i class="nav-n">${nDp}</i>` : '';
+  const nWp = (PERM.prosesWithdraw && D.wp && D.wp.tunggu) || 0;
+  const angka = { absensi: nTunggu, deppending: nDp, wdpending: nWp };
+  const titik = m => angka[m.id] ? `<i class="nav-n">${angka[m.id]}</i>` : '';
   const nav = m => `<button class="nav ${S.page === m.id ? 'on' : ''} ${m.id === 'logout' ? 'out' : ''}" onclick="go('${m.id}')">${m.icon}${titik(m)}<span>${m.label}</span></button>`;
   const title = (MENUS.find(m => m.id === S.page) || {}).label || 'Absensi';
-  const nMerah = nTunggu + nDp;
+  const nMerah = nTunggu + nDp + nWp;
   // HP: satu tombol menu (☰) di samping profil → panel berisi semua menu
   const ubin = m => `<button class="mnav-item ${S.page === m.id ? 'on' : ''}" onclick="tutupMenuHp();go('${m.id}')">${m.icon}${titik(m)}<span>${m.label}</span></button>`;
   $('#app').innerHTML = `
@@ -550,6 +554,8 @@ function keluarPaksa(pesan){
   S.kForm = S.kCfg = S.kCari = S.kLap = S.kLain = null;
   if (typeof DPK !== 'undefined') DPK = null;                      // data deposit pending akun sebelumnya
   S.dpForm = S.dpCfg = null;
+  if (typeof WPK !== 'undefined') WPK = null;                      // data withdraw pending akun sebelumnya
+  S.wpForm = S.wpCfg = null;
   if (pesan) toast(pesan, 7000);
   IP_TERAKHIR = null;
   render();
