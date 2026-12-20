@@ -16,12 +16,23 @@ daftarMenu({
 let WPK = null, WPK_WAKTU = 0;
 const WP_STATUS = { menunggu: ['Menunggu', 'b-warn'], selesai: ['Sudah diproses', 'b-ok'], ditolak: ['Ditolak', 'b-bad'] };
 const WP_STATUS_TIKET = { menunggu: 'pending', selesai: 'sudah diproses', ditolak: 'ditolak' };
-// rapikan isian tanggal: terima "2026-12-20 1:51:53", "2026-12-20T01:51", "2026-12-20"
+// rapikan tanggal yang ditempel dari dashboard lain. Diterima mis.:
+// "2026-12-20 01:51:53", "2026-12-20 1:51", "2026/12/20 01:51:53", "20-12-2026 01:51:53", "20/12/2026 01:51:53", "2026-12-20"
+// spasi ganda / tab / spasi khusus (dari salinan tabel) ikut dibersihkan.
 function wpRapiTgl(v){
-  const m = String(v || '').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-  if (!m) return null;
+  const t = String(v || '').replace(/[\s\u00a0\u200b]+/g, ' ').replace(/\./g, ':').trim();
+  let m = t.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/), y, mo, d;
+  if (m) { [y, mo, d] = [m[1], m[2], m[3]]; }
+  else { m = t.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/); if (!m) return null; [d, mo, y] = [m[1], m[2], m[3]]; }
   const z = n => String(n).padStart(2, '0');
-  return `${m[1]}-${z(m[2])}-${z(m[3])}` + (m[4] != null ? ` ${z(m[4])}:${m[5]}:${m[6] || '00'}` : '');
+  if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31 || (m[4] != null && (+m[4] > 23 || +m[5] > 59 || +(m[6] || 0) > 59))) return null;
+  return `${y}-${z(mo)}-${z(d)}` + (m[4] != null ? ` ${z(m[4])}:${m[5]}:${m[6] || '00'}` : '');
+}
+// setelah ditempel / selesai diketik → tampilkan versi rapi
+function wpTglRapikan(inp){
+  const r = wpRapiTgl(inp.value);
+  if (r) { inp.value = r; inp.classList.remove('salah'); } else if (inp.value.trim()) inp.classList.add('salah');
+  S.wpForm.tgl = inp.value;
 }
 // teks tiket untuk disalin
 function wpTiket(x){
@@ -107,7 +118,8 @@ function wpForm(){
       <label>Merchant QRIS</label>
       <div class="chips" style="margin-bottom:0">${WPK.merchant.map((m, i) => `<button class="chip ${f.merchant === m ? 'on' : ''}" onclick="S.wpForm.merchant=WPK.merchant[${i}];wpSimpanForm();render()">${esc(m)}</button>`).join('')}</div>
       <div class="row">
-        <div><label>Tanggal</label><input id="wpTgl" maxlength="19" autocomplete="off" inputmode="numeric" value="${esc(f.tgl || '')}" placeholder="2026-12-20 01:51:53"></div>
+        <div><label>Tanggal</label><input id="wpTgl" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(f.tgl || '')}" placeholder="Tempel di sini, mis. 2026-12-20 01:51:53"
+          onpaste="setTimeout(()=>wpTglRapikan(this),0)" onblur="wpTglRapikan(this)" oninput="this.classList.remove('salah')"></div>
         <div><label>USERID</label><input id="wpUser" maxlength="40" autocomplete="off" value="${esc(f.player || '')}"></div>
       </div>
       <div class="row">

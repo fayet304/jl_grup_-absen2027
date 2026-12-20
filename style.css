@@ -400,3 +400,5 @@
   body.mnav-buka{overflow:hidden}
   @media (min-width:900px){ .menu-hp,.mnav{display:none !important} }
   @media (max-width:380px){ .me:not(.menu-hp):not(.refresh) > span:last-child{display:none} .me:not(.menu-hp):not(.refresh){padding:4px} }
+
+input.salah{border-color:#f87171 !important;box-shadow:0 0 0 3px rgba(248,113,113,.18)}
