@@ -16,8 +16,6 @@ daftarMenu({
 let WPK = null, WPK_WAKTU = 0;
 const WP_STATUS = { menunggu: ['Menunggu', 'b-warn'], selesai: ['Sudah diproses', 'b-ok'], ditolak: ['Ditolak', 'b-bad'] };
 const WP_STATUS_TIKET = { menunggu: 'pending', selesai: 'sudah diproses', ditolak: 'ditolak' };
-// waktu sekarang dalam format "2026-12-20 01:51:53"
-function wpSekarang(){ const d = new Date(), z = n => String(n).padStart(2, '0'); return `${today()} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; }
 // rapikan isian tanggal: terima "2026-12-20 1:51:53", "2026-12-20T01:51", "2026-12-20"
 function wpRapiTgl(v){
   const m = String(v || '').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
@@ -98,7 +96,7 @@ async function pageWp(){
 /* ---------------- FORM AJUKAN ---------------- */
 function wpForm(){
   if (!WPK.situs.length) return $('#sub').innerHTML = '<div class="card empty">Belum ada daftar situs. Master bisa menambahkannya di Kasir → Pengaturan.</div>';
-  const f = S.wpForm || (S.wpForm = { situsId: WPK.situs[0].id, merchant: WPK.merchant[0], tgl: wpSekarang() });
+  const f = S.wpForm || (S.wpForm = { situsId: WPK.situs[0].id, merchant: WPK.merchant[0], tgl: '' });          // tanggal diisi manual oleh kasir
   if (!WPK.merchant.includes(f.merchant)) f.merchant = WPK.merchant[0];
   $('#sub').innerHTML = `
     <div class="card">
@@ -133,6 +131,7 @@ async function wpKirim(){
   wpSimpanForm();
   const f = S.wpForm;
   if (!f.merchant) return toast('Pilih merchant QRIS');
+  if (!String(f.tgl || '').trim()) return toast('Isi tanggal');
   const tgl = wpRapiTgl(f.tgl);
   if (!tgl) return toast('Tanggal tidak valid (contoh 2026-12-20 01:51:53)');
   if (tgl.slice(0, 10) > today()) return toast('Tanggal tidak boleh di masa depan');
@@ -144,7 +143,7 @@ async function wpKirim(){
     const o = await DB.wpAjukan({ situsId: f.situsId, merchant: f.merchant, tanggal: tgl, player: f.player.trim(), orderId: f.orderId.trim(),
       nominal: f.nominal, catatan: (f.catatan || '').trim() });
     WPK.list.unshift(o);
-    S.wpForm = { situsId: f.situsId, merchant: f.merchant, tgl: wpSekarang() };
+    S.wpForm = { situsId: f.situsId, merchant: f.merchant, tgl: '' };
     toast('Terkirim ke atasan · menunggu diproses'); render();
   } catch (e) { b.disabled = false; b.textContent = 'Kirim ke atasan'; toast(e.message); }
 }
