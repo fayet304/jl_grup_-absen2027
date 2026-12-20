@@ -9,7 +9,7 @@
    Mau menyembunyikan menu? Cukup hapus namanya dari daftar.
    ===================================================================== */
 
-const VERSI = '41';
+const VERSI = '42';
 
 // Link Web App Google Apps Script (dari Deploy → Web app → URL, berakhiran /exec).
 // Kosongkan ('') untuk mode coba: data hanya tersimpan di HP masing-masing.

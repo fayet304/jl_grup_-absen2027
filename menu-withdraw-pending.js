@@ -1,7 +1,7 @@
 /* =====================================================================
    MENU WITHDRAW PENDING (akses per akun, dicentang Master)
    Withdraw pelanggan yang tersangkut. Kasir mengisi form:
-   situs · merchant QRIS · tanggal · user ID · Order ID · jumlah.
+   situs · merchant QRIS · tanggal (+jam) · USERID · Reference No · nominal. Tiap tiket bisa disalin.
    Atasan (hak "Proses / tolak withdraw pending", bawaan Leader + Master)
    mengisi status: "Sudah diproses" atau "Ditolak" dengan alasan.
    ===================================================================== */
@@ -15,6 +15,25 @@ daftarMenu({
 
 let WPK = null, WPK_WAKTU = 0;
 const WP_STATUS = { menunggu: ['Menunggu', 'b-warn'], selesai: ['Sudah diproses', 'b-ok'], ditolak: ['Ditolak', 'b-bad'] };
+const WP_STATUS_TIKET = { menunggu: 'pending', selesai: 'sudah diproses', ditolak: 'ditolak' };
+// waktu sekarang dalam format "2026-12-20 01:51:53"
+function wpSekarang(){ const d = new Date(), z = n => String(n).padStart(2, '0'); return `${today()} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; }
+// rapikan isian tanggal: terima "2026-12-20 1:51:53", "2026-12-20T01:51", "2026-12-20"
+function wpRapiTgl(v){
+  const m = String(v || '').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!m) return null;
+  const z = n => String(n).padStart(2, '0');
+  return `${m[1]}-${z(m[2])}-${z(m[3])}` + (m[4] != null ? ` ${z(m[4])}:${m[5]}:${m[6] || '00'}` : '');
+}
+// teks tiket untuk disalin
+function wpTiket(x){
+  return [`Situs : ${x.situsNama}`, `Tanggal : ${x.tanggal}`, `USERID : ${x.player}`, `Reference No : ${x.orderId}`,
+    `Nominal : ${dpFmt(x.nominal)}`, `status : ${WP_STATUS_TIKET[x.status] || x.status}`].join('\n');
+}
+function wpSalinTiket(id){
+  const x = WPK.list.find(y => y.id === id); if (!x) return;
+  salinTeks(wpTiket(x)).then(() => toast('Tiket disalin'));
+}
 function bolehWp(){ return !!(D && ME && ((D.wp && D.wp.boleh) || peran(ME) === 'master')); }
 
 /* ---------------- jalur data ---------------- */
@@ -79,7 +98,7 @@ async function pageWp(){
 /* ---------------- FORM AJUKAN ---------------- */
 function wpForm(){
   if (!WPK.situs.length) return $('#sub').innerHTML = '<div class="card empty">Belum ada daftar situs. Master bisa menambahkannya di Kasir → Pengaturan.</div>';
-  const f = S.wpForm || (S.wpForm = { situsId: WPK.situs[0].id, merchant: WPK.merchant[0], tgl: today() });
+  const f = S.wpForm || (S.wpForm = { situsId: WPK.situs[0].id, merchant: WPK.merchant[0], tgl: wpSekarang() });
   if (!WPK.merchant.includes(f.merchant)) f.merchant = WPK.merchant[0];
   $('#sub').innerHTML = `
     <div class="card">
@@ -90,12 +109,12 @@ function wpForm(){
       <label>Merchant QRIS</label>
       <div class="chips" style="margin-bottom:0">${WPK.merchant.map((m, i) => `<button class="chip ${f.merchant === m ? 'on' : ''}" onclick="S.wpForm.merchant=WPK.merchant[${i}];wpSimpanForm();render()">${esc(m)}</button>`).join('')}</div>
       <div class="row">
-        <div><label>Tanggal</label><input id="wpTgl" type="date" value="${esc(f.tgl || '')}" max="${today()}"></div>
-        <div><label>User ID pelanggan</label><input id="wpUser" maxlength="40" autocomplete="off" value="${esc(f.player || '')}"></div>
+        <div><label>Tanggal</label><input id="wpTgl" maxlength="19" autocomplete="off" inputmode="numeric" value="${esc(f.tgl || '')}" placeholder="2026-12-20 01:51:53"></div>
+        <div><label>USERID</label><input id="wpUser" maxlength="40" autocomplete="off" value="${esc(f.player || '')}"></div>
       </div>
       <div class="row">
-        <div><label>Order ID</label><input id="wpOrd" maxlength="60" autocomplete="off" value="${esc(f.orderId || '')}"></div>
-        <div><label>Jumlah</label><input id="wpNom" inputmode="numeric" placeholder="0" value="${dpKetik(f.nominal)}"
+        <div><label>Reference No</label><input id="wpOrd" maxlength="60" autocomplete="off" value="${esc(f.orderId || '')}" placeholder="mis. BSMJR-KITATRUST1345664"></div>
+        <div><label>Nominal</label><input id="wpNom" inputmode="numeric" placeholder="0" value="${dpKetik(f.nominal)}"
           oninput="S.wpForm.nominal=dpAngka(this.value);if(!/\\.\\d{0,2}$/.test(this.value))this.value=dpKetik(S.wpForm.nominal)"
           onblur="this.value=S.wpForm.nominal?dpFmt(S.wpForm.nominal):''"></div>
       </div>
@@ -114,17 +133,18 @@ async function wpKirim(){
   wpSimpanForm();
   const f = S.wpForm;
   if (!f.merchant) return toast('Pilih merchant QRIS');
-  if (!f.tgl) return toast('Isi tanggal');
-  if (f.tgl > today()) return toast('Tanggal tidak boleh di masa depan');
-  if (!String(f.player || '').trim()) return toast('Isi user ID pelanggan');
-  if (!String(f.orderId || '').trim()) return toast('Isi Order ID');
-  if (!f.nominal) return toast('Isi jumlah');
+  const tgl = wpRapiTgl(f.tgl);
+  if (!tgl) return toast('Tanggal tidak valid (contoh 2026-12-20 01:51:53)');
+  if (tgl.slice(0, 10) > today()) return toast('Tanggal tidak boleh di masa depan');
+  if (!String(f.player || '').trim()) return toast('Isi USERID');
+  if (!String(f.orderId || '').trim()) return toast('Isi Reference No');
+  if (!f.nominal) return toast('Isi nominal');
   const b = $('#wpBtn'); b.disabled = true; b.textContent = 'Mengirim…';
   try {
-    const o = await DB.wpAjukan({ situsId: f.situsId, merchant: f.merchant, tanggal: f.tgl.slice(0, 10), player: f.player.trim(), orderId: f.orderId.trim(),
+    const o = await DB.wpAjukan({ situsId: f.situsId, merchant: f.merchant, tanggal: tgl, player: f.player.trim(), orderId: f.orderId.trim(),
       nominal: f.nominal, catatan: (f.catatan || '').trim() });
     WPK.list.unshift(o);
-    S.wpForm = { situsId: f.situsId, merchant: f.merchant, tgl: today() };
+    S.wpForm = { situsId: f.situsId, merchant: f.merchant, tgl: wpSekarang() };
     toast('Terkirim ke atasan · menunggu diproses'); render();
   } catch (e) { b.disabled = false; b.textContent = 'Kirim ke atasan'; toast(e.message); }
 }
@@ -132,7 +152,7 @@ function wpRingkasSaya(){
   const saya = WPK.list.filter(x => x.userId === ME.id).sort((a, b) => b.dibuat.localeCompare(a.dibuat)).slice(0, 5);
   if (!saya.length) return '';
   return `<div class="card"><h2>Pengajuan terakhirku</h2><div class="list">${saya.map(x => `<div class="item">
-    <div class="grow"><div class="name">${esc(x.player)} · ${dpFmt(x.nominal)}</div><div class="sub">${esc(x.situsNama)}${x.merchant ? ' · ' + esc(x.merchant) : ''} · Order ${esc(x.orderId)} · ${dpWaktu(x.dibuat)}</div>
+    <div class="grow"><div class="name">${esc(x.player)} · ${dpFmt(x.nominal)}</div><div class="sub">${esc(x.situsNama)}${x.merchant ? ' · ' + esc(x.merchant) : ''} · Ref ${esc(x.orderId)} · ${dpWaktu(x.dibuat)}</div>
       ${x.catatanAtasan ? `<div class="sub catatan">Catatan atasan: ${esc(x.catatanAtasan)}</div>` : ''}</div>
     ${badge(WP_STATUS[x.status][0], WP_STATUS[x.status][1])}</div>`).join('')}</div></div>`;
 }
@@ -149,7 +169,7 @@ function wpDaftar(){
       `<button class="chip ${f === k ? 'on' : ''}" onclick="S.wpF='${k}';render()">${l} <b>${k === 'semua' ? WPK.list.length : n(k)}</b></button>`).join('')}</div>
     <div class="card">
       <div class="row" style="align-items:flex-end">
-        <div><label>Cari</label><input id="wpCari" value="${esc(S.wpQ || '')}" placeholder="User ID, Order ID, kasir, situs, merchant…"
+        <div><label>Cari</label><input id="wpCari" value="${esc(S.wpQ || '')}" placeholder="USERID, Reference No, kasir, situs, merchant…"
           oninput="S.wpQ=this.value;clearTimeout(S.wpT);S.wpT=setTimeout(()=>{render();const i=$('#wpCari');i.focus();i.setSelectionRange(i.value.length,i.value.length)},350)"></div>
         <div style="flex:none"><button class="btn ghost" onclick="WPK=null;render()">⟳ Muat ulang</button></div>
       </div>
@@ -166,26 +186,27 @@ function wpKartu(x){
   const info = WPK.boleh.proses && x.status === 'menunggu' && sendiri ? '<span class="muted" style="font-size:12.5px;margin-right:auto;align-self:center">Pengajuanmu sendiri diproses atasan lain</span>' : '';
   return `<div class="card dp-kartu">
     <div class="dp-atas"><b class="dp-nom">${dpFmt(x.nominal)}</b>${badge(lbl, cls)}</div>
-    <div class="dp-baris"><span>Tanggal</span><b>${dpTglTf(x.tanggal)}</b></div>
-    <div class="dp-baris"><span>User ID</span><b>${esc(x.player)}</b></div>
-    <div class="dp-baris"><span>Order ID</span><b class="dp-rrn">${esc(x.orderId)}</b><button class="dp-salin" title="Salin" onclick="salinTeks(WPK.list.find(y=>y.id==='${x.id}').orderId).then(()=>toast('Order ID disalin'))">⧉</button></div>
-    <div class="dp-baris"><span>Situs · QRIS</span><b>${esc(x.situsNama)}${x.merchant ? ' · ' + esc(x.merchant) : ''}</b></div>
+    <div class="dp-baris"><span>Situs</span><b>${esc(x.situsNama)}${x.merchant ? ` <span class="muted">· ${esc(x.merchant)}</span>` : ''}</b></div>
+    <div class="dp-baris"><span>Tanggal</span><b>${esc(x.tanggal)}</b></div>
+    <div class="dp-baris"><span>USERID</span><b>${esc(x.player)}</b></div>
+    <div class="dp-baris"><span>Reference No</span><b class="dp-rrn">${esc(x.orderId)}</b><button class="dp-salin" title="Salin Reference No" onclick="salinTeks(WPK.list.find(y=>y.id==='${x.id}').orderId).then(()=>toast('Reference No disalin'))">⧉</button></div>
     <div class="sub" style="margin-top:4px">Diajukan ${esc(x.namaUser)} · ${dpWaktu(x.dibuat)}${x.catatan ? ' · ' + esc(x.catatan) : ''}</div>
     ${x.oleh ? `<div class="sub ${x.status === 'ditolak' ? 'catatan' : ''}">${x.status === 'selesai' ? 'Diproses' : 'Ditolak'} oleh ${esc(x.oleh)} · ${dpWaktu(x.diproses)}${x.catatanAtasan ? ' · ' + esc(x.catatanAtasan) : ''}</div>` : ''}
-    ${bisaProses || bisaBatal || info ? `<div class="dp-aksi">${info}
+    <div class="dp-aksi">${info}
+      <button class="btn ghost sm" onclick="wpSalinTiket('${x.id}')">⧉ Salin tiket</button>
       ${bisaBatal ? `<button class="btn ghost sm" onclick="wpBatal('${x.id}')">Batalkan</button>` : ''}
       ${bisaProses ? `<button class="btn ghost sm danger-t" onclick="wpProses('${x.id}','ditolak')">Tolak</button>
         <button class="btn sm" onclick="wpProses('${x.id}','selesai')">✓ Sudah diproses</button>` : ''}
-    </div>` : ''}
+    </div>
   </div>`;
 }
 function wpProses(id, status){
   const x = WPK.list.find(y => y.id === id); if (!x) return;
   const tolak = status === 'ditolak';
   modal(`<h2>${tolak ? 'Tolak withdraw pending?' : 'Tandai sudah diproses?'}</h2>
-    <p class="muted" style="margin-bottom:10px"><b>${esc(x.player)}</b> · ${dpFmt(x.nominal)} · ${esc(x.situsNama)}${x.merchant ? ' · ' + esc(x.merchant) : ''}<br>Order ${esc(x.orderId)} · tanggal ${dpTglTf(x.tanggal)}</p>
+    <p class="muted" style="margin-bottom:10px"><b>${esc(x.player)}</b> · ${dpFmt(x.nominal)} · ${esc(x.situsNama)}${x.merchant ? ' · ' + esc(x.merchant) : ''}<br>Ref ${esc(x.orderId)} · ${esc(x.tanggal)}</p>
     <label>${tolak ? 'Alasan penolakan (wajib)' : 'Catatan (opsional)'}</label>
-    <textarea id="wpCatA" maxlength="200" placeholder="${tolak ? 'mis. Order ID tidak ditemukan' : 'mis. sudah dikirim ulang jam 14:05'}"></textarea>
+    <textarea id="wpCatA" maxlength="200" placeholder="${tolak ? 'mis. Reference No tidak ditemukan' : 'mis. sudah dikirim ulang jam 14:05'}"></textarea>
     <div class="row" style="margin-top:14px"><button class="btn ghost" onclick="closeModal()">Batal</button>
       <button class="btn ${tolak ? 'danger' : ''}" id="wpPBtn" onclick="wpKirimProses('${x.id}','${status}')">${tolak ? 'Tolak' : '✓ Sudah diproses'}</button></div>`);
 }
