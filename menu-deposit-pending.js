@@ -202,7 +202,7 @@ function dpDaftar(){
 // teks tiket untuk disalin / diteruskan ke grup LINE
 const DP_STATUS_TIKET = { menunggu: 'pending', selesai: 'sudah di-push', ditolak: 'ditolak' };
 function dpTiket(x){
-  return [`Situs : ${x.situsNama}`, `Merchant : ${x.merchant}`, `Tanggal transfer : ${x.tglTransfer}`, `USERID : ${x.player}`,
+  return ['Jenis : DEPOSIT PENDING', `Situs : ${x.situsNama}`, `Merchant : ${x.merchant}`, `Tanggal transfer : ${x.tglTransfer}`, `USERID : ${x.player}`,
     x.rrn ? `RRN : ${x.rrn}` : '', x.orderId ? `Order ID : ${x.orderId}` : '', `Nominal : ${dpFmt(x.nominal)}`,
     `status : ${DP_STATUS_TIKET[x.status] || x.status}`, x.catatanAtasan ? `Catatan atasan : ${x.catatanAtasan}` : '',
     x.bukti ? `Bukti : ${String(x.bukti).replace('&sz=w1200', '&sz=w2000')}` : ''].filter(Boolean).join('\n');

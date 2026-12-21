@@ -36,7 +36,7 @@ function wpTglRapikan(inp){
 }
 // teks tiket untuk disalin
 function wpTiket(x){
-  return [`Situs : ${x.situsNama}`, `Tanggal : ${x.tanggal}`, `USERID : ${x.player}`, `Reference No : ${x.orderId}`,
+  return ['Jenis : WITHDRAW PENDING', `Situs : ${x.situsNama}`, `Tanggal : ${x.tanggal}`, `USERID : ${x.player}`, `Reference No : ${x.orderId}`,
     `Nominal : ${dpFmt(x.nominal)}`, `status : ${WP_STATUS_TIKET[x.status] || x.status}`].join('\n');
 }
 function wpSalinTiket(id){
