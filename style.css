@@ -402,3 +402,8 @@
   @media (max-width:380px){ .me:not(.menu-hp):not(.refresh) > span:last-child{display:none} .me:not(.menu-hp):not(.refresh){padding:4px} }
 
 input.salah{border-color:#f87171 !important;box-shadow:0 0 0 3px rgba(248,113,113,.18)}
+
+.dp-status{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.tiket-btn{display:inline-flex;gap:4px}
+.tiket-btn .dp-salin{height:26px;min-width:28px;padding:0 7px}
+.tiket-btn .tiket-line{background:#06c755;color:#fff;border-color:#06c755;font-weight:800;font-size:10.5px;letter-spacing:.3px}

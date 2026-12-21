@@ -41,8 +41,9 @@ function wpTiket(x){
 }
 function wpSalinTiket(id){
   const x = WPK.list.find(y => y.id === id); if (!x) return;
-  salinTeks(wpTiket(x)).then(() => toast('Tiket disalin'));
+  salinTeks(wpTiket(x)).then(ok => toast(ok ? 'Tiket disalin' : 'Gagal menyalin'));
 }
+function wpLineTiket(id){ const x = WPK.list.find(y => y.id === id); if (x) bagikanLine(wpTiket(x)); }
 function bolehWp(){ return !!(D && ME && ((D.wp && D.wp.boleh) || peran(ME) === 'master')); }
 
 /* ---------------- jalur data ---------------- */
@@ -196,19 +197,18 @@ function wpKartu(x){
   const bisaBatal = x.status === 'menunggu' && (x.userId === ME.id || peran(ME) === 'master');
   const info = WPK.boleh.proses && x.status === 'menunggu' && sendiri ? '<span class="muted" style="font-size:12.5px;margin-right:auto;align-self:center">Pengajuanmu sendiri diproses atasan lain</span>' : '';
   return `<div class="card dp-kartu">
-    <div class="dp-atas"><b class="dp-nom">${dpFmt(x.nominal)}</b>${badge(lbl, cls)}</div>
+    <div class="dp-atas"><b class="dp-nom">${dpFmt(x.nominal)}</b><span class="dp-status">${badge(lbl, cls)}${tombolTiket('wpSalinTiket', 'wpLineTiket', x.id)}</span></div>
     <div class="dp-baris"><span>Situs</span><b>${esc(x.situsNama)}${x.merchant ? ` <span class="muted">· ${esc(x.merchant)}</span>` : ''}</b></div>
     <div class="dp-baris"><span>Tanggal</span><b>${esc(x.tanggal)}</b></div>
     <div class="dp-baris"><span>USERID</span><b>${esc(x.player)}</b></div>
     <div class="dp-baris"><span>Reference No</span><b class="dp-rrn">${esc(x.orderId)}</b><button class="dp-salin" title="Salin Reference No" onclick="salinTeks(WPK.list.find(y=>y.id==='${x.id}').orderId).then(()=>toast('Reference No disalin'))">⧉</button></div>
     <div class="sub" style="margin-top:4px">Diajukan ${esc(x.namaUser)} · ${dpWaktu(x.dibuat)}${x.catatan ? ' · ' + esc(x.catatan) : ''}</div>
     ${x.oleh ? `<div class="sub ${x.status === 'ditolak' ? 'catatan' : ''}">${x.status === 'selesai' ? 'Diproses' : 'Ditolak'} oleh ${esc(x.oleh)} · ${dpWaktu(x.diproses)}${x.catatanAtasan ? ' · ' + esc(x.catatanAtasan) : ''}</div>` : ''}
-    <div class="dp-aksi">${info}
-      <button class="btn ghost sm" onclick="wpSalinTiket('${x.id}')">⧉ Salin tiket</button>
+    ${bisaProses || bisaBatal || info ? `<div class="dp-aksi">${info}
       ${bisaBatal ? `<button class="btn ghost sm" onclick="wpBatal('${x.id}')">Batalkan</button>` : ''}
       ${bisaProses ? `<button class="btn ghost sm danger-t" onclick="wpProses('${x.id}','ditolak')">Tolak</button>
         <button class="btn sm" onclick="wpProses('${x.id}','selesai')">✓ Sudah diproses</button>` : ''}
-    </div>
+    </div>` : ''}
   </div>`;
 }
 function wpProses(id, status){

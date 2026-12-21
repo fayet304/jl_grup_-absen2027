@@ -199,6 +199,20 @@ function dpDaftar(){
     ${list.length ? list.map(dpKartu).join('') : `<div class="card empty">${f === 'menunggu' ? 'Tidak ada deposit pending yang menunggu 👍' : 'Belum ada data'}</div>`}
     <p class="muted" style="font-size:12.5px">Data: yang masih menunggu + yang diproses ±45 hari terakhir. Semua data juga ada di sheet "deposit_pending".</p>`;
 }
+// teks tiket untuk disalin / diteruskan ke grup LINE
+const DP_STATUS_TIKET = { menunggu: 'pending', selesai: 'sudah di-push', ditolak: 'ditolak' };
+function dpTiket(x){
+  return [`Situs : ${x.situsNama}`, `Merchant : ${x.merchant}`, `Tanggal transfer : ${x.tglTransfer}`, `USERID : ${x.player}`,
+    x.rrn ? `RRN : ${x.rrn}` : '', x.orderId ? `Order ID : ${x.orderId}` : '', `Nominal : ${dpFmt(x.nominal)}`,
+    `status : ${DP_STATUS_TIKET[x.status] || x.status}`, x.catatanAtasan ? `Catatan atasan : ${x.catatanAtasan}` : '',
+    x.bukti ? `Bukti : ${String(x.bukti).replace('&sz=w1200', '&sz=w2000')}` : ''].filter(Boolean).join('\n');
+}
+function dpSalinTiket(id){ const x = DPK.list.find(y => y.id === id); if (x) salinTeks(dpTiket(x)).then(ok => toast(ok ? 'Tiket disalin' : 'Gagal menyalin')); }
+function dpLineTiket(id){ const x = DPK.list.find(y => y.id === id); if (x) bagikanLine(dpTiket(x)); }
+// tombol salin + LINE di samping status (dipakai juga di Withdraw Pending)
+function tombolTiket(fnSalin, fnLine, id){
+  return `<span class="tiket-btn"><button class="dp-salin" title="Salin tiket" onclick="${fnSalin}('${id}')">⧉</button><button class="dp-salin tiket-line" title="Teruskan ke grup LINE" onclick="${fnLine}('${id}')">LINE</button></span>`;
+}
 function dpKartu(x){
   const [lbl, cls] = DP_STATUS[x.status] || [x.status, ''];
   const bisaPush = DPK.boleh.push && x.status === 'menunggu' && (x.userId !== ME.id || peran(ME) === 'master');
@@ -207,7 +221,7 @@ function dpKartu(x){
     <div class="dp-isi">
       ${x.bukti ? `<a class="dp-thumb" href="${esc(x.bukti)}" target="_blank" rel="noopener" onclick="event.preventDefault();dpLihatBukti('${x.id}')"><img src="${esc(x.bukti)}" alt="bukti" loading="lazy"></a>` : `<div class="dp-thumb kosong">${x.buktiDihapus ? 'foto dihapus otomatis' : 'tanpa bukti'}</div>`}
       <div class="grow">
-        <div class="dp-atas"><b class="dp-nom">${dpFmt(x.nominal)}</b>${badge(lbl, cls)}</div>
+        <div class="dp-atas"><b class="dp-nom">${dpFmt(x.nominal)}</b><span class="dp-status">${badge(lbl, cls)}${tombolTiket('dpSalinTiket', 'dpLineTiket', x.id)}</span></div>
         <div class="dp-baris"><span>User ID</span><b>${esc(x.player)}</b></div>
         ${x.rrn ? `<div class="dp-baris"><span>RRN</span><b class="dp-rrn">${esc(x.rrn)}</b><button class="dp-salin" title="Salin" onclick="salinTeks(DPK.list.find(y=>y.id==='${x.id}').rrn).then(()=>toast('RRN disalin'))">⧉</button></div>` : ''}
         ${x.orderId ? `<div class="dp-baris"><span>Order ID</span><b class="dp-rrn">${esc(x.orderId)}</b><button class="dp-salin" title="Salin" onclick="salinTeks(DPK.list.find(y=>y.id==='${x.id}').orderId).then(()=>toast('Order ID disalin'))">⧉</button></div>` : ''}
