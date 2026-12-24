@@ -184,7 +184,7 @@ function wpDaftar(){
       <div class="row" style="align-items:flex-end">
         <div><label>Cari</label><input id="wpCari" value="${esc(S.wpQ || '')}" placeholder="USERID, Reference No, kasir, situs, merchant…"
           oninput="S.wpQ=this.value;clearTimeout(S.wpT);S.wpT=setTimeout(()=>{render();const i=$('#wpCari');i.focus();i.setSelectionRange(i.value.length,i.value.length)},350)"></div>
-        <div style="flex:none"><button class="btn ghost" onclick="WPK=null;render()">⟳ Muat ulang</button></div>
+        <div style="flex:none;display:flex;gap:8px"><button class="btn ghost" style="white-space:nowrap" onclick="wpSalinDaftar()">📋 Salin daftar</button><button class="btn ghost" onclick="WPK=null;render()">⟳ Muat ulang</button></div>
       </div>
       <div class="muted" style="margin-top:10px;font-size:13px">${list.length} pengajuan · total <b style="color:var(--ink)">${dpFmt(total)}</b></div>
     </div>
@@ -353,4 +353,36 @@ async function wpMassalKirim(){
   const gagal = siap.length - ok;
   toast(`${ok} tiket terkirim` + (gagal ? ` · ${gagal} gagal (lihat keterangan)` : ''), 5000);
   render();
+}
+
+/* ---------------- SALIN DAFTAR (untuk diteruskan ke vendor) ----------------
+   Pilih situs, status, merchant → teks rapi berisi semua tiket yang cocok. */
+function wpSalinDaftar(){
+  const c = S.wpSD || (S.wpSD = { situs: 'semua', status: 'menunggu', merchant: 'semua' });
+  const situs = [...new Map(WPK.list.map(x => [x.situsId, x.situsNama])).entries()];
+  WPK.situs.forEach(x => { if (!situs.some(([id]) => id === x.id)) situs.push([x.id, x.nama]); });
+  const merchant = [...new Set([...WPK.merchant, ...WPK.list.map(x => x.merchant).filter(Boolean)])];
+  const chip = (kunci, nilai, label) => `<button class="chip ${c[kunci] === nilai ? 'on' : ''}" onclick="S.wpSD.${kunci}=${JSON.stringify(nilai).replace(/"/g, '&quot;')};wpSalinDaftar()">${esc(label)}</button>`;
+  const pilih = wpDaftarTerpilih(), teks = wpTeksDaftar(pilih);
+  S.wpTeksSD = teks;
+  modal(`<h2>Salin daftar pending</h2>
+    <p class="muted" style="margin-bottom:4px">Pilih data yang mau diteruskan ke vendor.</p>
+    <label>Situs</label><div class="chips" style="margin-bottom:0">${chip('situs', 'semua', 'Semua')}${situs.map(([id, nm]) => chip('situs', id, nm)).join('')}</div>
+    <label>Status</label><div class="chips" style="margin-bottom:0">${[['menunggu', 'Menunggu'], ['selesai', 'Sudah diproses'], ['ditolak', 'Ditolak'], ['semua', 'Semua']].map(([k, l]) => chip('status', k, l)).join('')}</div>
+    <label>Merchant QRIS</label><div class="chips" style="margin-bottom:0">${chip('merchant', 'semua', 'Semua')}${merchant.map(m => chip('merchant', m, m)).join('')}</div>
+    <label>${pilih.length} tiket</label>
+    <pre class="pratinjau" style="max-height:260px;overflow:auto">${pilih.length ? esc(teks) : 'Tidak ada tiket yang cocok.'}</pre>
+    <div class="row" style="margin-top:12px">
+      <button class="btn ghost" onclick="closeModal()">Tutup</button>
+      <button class="btn ghost" ${pilih.length ? '' : 'disabled'} onclick="salinTeks(S.wpTeksSD).then(ok=>toast(ok?'${pilih.length} tiket disalin':'Gagal menyalin'))">⧉ Salin</button>
+      <button class="btn line-btn" style="margin-top:0" ${pilih.length ? '' : 'disabled'} onclick="closeModal();bagikanLine(S.wpTeksSD)"><span class="line-ic">LINE</span> Kirim</button>
+    </div>`);
+}
+function wpDaftarTerpilih(){
+  const c = S.wpSD;
+  return WPK.list.filter(x => (c.situs === 'semua' || x.situsId === c.situs) && (c.status === 'semua' || x.status === c.status) && (c.merchant === 'semua' || x.merchant === c.merchant))
+    .sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
+}
+function wpTeksDaftar(list){
+  return list.map(x => [`Situs : ${x.situsNama}${x.merchant ? ' · ' + x.merchant : ''}`, `Tanggal : ${x.tanggal}`, `USERID : ${x.player}`, `Reference No : ${x.orderId}`].join('\n')).join('\n\n');
 }
