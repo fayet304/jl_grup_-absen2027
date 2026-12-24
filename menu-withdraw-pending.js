@@ -199,7 +199,8 @@ function wpKartu(x){
   const info = WPK.boleh.proses && x.status === 'menunggu' && sendiri ? '<span class="muted" style="font-size:12.5px;margin-right:auto;align-self:center">Pengajuanmu sendiri diproses atasan lain</span>' : '';
   return `<div class="card dp-kartu">
     <div class="dp-atas"><b class="dp-nom">${dpFmt(x.nominal)}</b><span class="dp-status">${badge(lbl, cls)}${tombolTiket('wpSalinTiket', 'wpLineTiket', x.id)}</span></div>
-    <div class="dp-baris"><span>Situs</span><b>${esc(x.situsNama)}${x.merchant ? ` <span class="muted">· ${esc(x.merchant)}</span>` : ''}</b></div>
+    <div class="dp-baris"><span>Situs</span><b>${esc(x.situsNama)}</b></div>
+    ${x.merchant ? `<div class="dp-baris"><span>Merchant</span><b>${esc(x.merchant)}</b></div>` : ''}
     <div class="dp-baris"><span>Tanggal</span><b>${esc(x.tanggal)}</b></div>
     <div class="dp-baris"><span>USERID</span><b>${esc(x.player)}</b></div>
     <div class="dp-baris"><span>Reference No</span><b class="dp-rrn">${esc(x.orderId)}</b><button class="dp-salin" title="Salin Reference No" onclick="salinTeks(WPK.list.find(y=>y.id==='${x.id}').orderId).then(()=>toast('Reference No disalin'))">⧉</button></div>
@@ -384,5 +385,5 @@ function wpDaftarTerpilih(){
     .sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
 }
 function wpTeksDaftar(list){
-  return list.map(x => [`Situs : ${x.situsNama}${x.merchant ? ' · ' + x.merchant : ''}`, `Tanggal : ${x.tanggal}`, `USERID : ${x.player}`, `Reference No : ${x.orderId}`, `Nominal : ${dpFmt(x.nominal)}`].join('\n')).join('\n\n');
+  return list.map(x => [`Situs : ${x.situsNama}`, x.merchant ? `Merchant : ${x.merchant}` : '', `Tanggal : ${x.tanggal}`, `USERID : ${x.player}`, `Reference No : ${x.orderId}`, `Nominal : ${dpFmt(x.nominal)}`].filter(Boolean).join('\n')).join('\n\n');
 }
