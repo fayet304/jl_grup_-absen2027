@@ -407,3 +407,15 @@ input.salah{border-color:#f87171 !important;box-shadow:0 0 0 3px rgba(248,113,11
 .tiket-btn{display:inline-flex;gap:4px}
 .tiket-btn .dp-salin{height:26px;min-width:28px;padding:0 7px}
 .tiket-btn .tiket-line{background:#06c755;color:#fff;border-color:#06c755;font-weight:800;font-size:10.5px;letter-spacing:.3px}
+
+.wp-judul{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.wp-judul h2{margin:0}
+.wp-tabel-wrap{overflow-x:auto;margin:0 -4px}
+.wp-tabel{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+.wp-tabel th{text-align:left;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+.wp-tabel td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.wp-tabel .kanan{text-align:right}
+.wp-tabel .mono{font-family:ui-monospace,monospace;font-size:12px}
+.wp-tabel tr.redup td{opacity:.55}
+.wp-tabel tr.ok td{background:rgba(52,211,153,.07)}
+.wp-err{color:#f87171;font-size:12.5px}

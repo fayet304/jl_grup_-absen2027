@@ -107,12 +107,13 @@ async function pageWp(){
 
 /* ---------------- FORM AJUKAN ---------------- */
 function wpForm(){
+  if (S.wpMassal) return wpMassal();
   if (!WPK.situs.length) return $('#sub').innerHTML = '<div class="card empty">Belum ada daftar situs. Master bisa menambahkannya di Kasir → Pengaturan.</div>';
   const f = S.wpForm || (S.wpForm = { situsId: WPK.situs[0].id, merchant: WPK.merchant[0], tgl: '' });          // tanggal diisi manual oleh kasir
   if (!WPK.merchant.includes(f.merchant)) f.merchant = WPK.merchant[0];
   $('#sub').innerHTML = `
     <div class="card">
-      <h2>Ajukan withdraw pending</h2>
+      <div class="wp-judul"><h2>Ajukan withdraw pending</h2><button class="btn ghost sm" onclick="S.wpMassal=true;render()">📋 Tempel banyak</button></div>
       <p class="muted" style="margin-bottom:6px">Untuk withdraw pelanggan yang tersangkut / belum diterima.</p>
       <label>Situs</label>
       <div class="chips" style="margin-bottom:0">${WPK.situs.map(x => `<button class="chip ${f.situsId === x.id ? 'on' : ''}" onclick="S.wpForm.situsId='${x.id}';wpSimpanForm();render()">${esc(x.nama)}</button>`).join('')}</div>
@@ -258,4 +259,98 @@ async function wpSimpanAtur(){
   const b = $('#wpABtn'); b.disabled = true; b.textContent = 'Menyimpan…';
   try { await DB.wpAtur(S.wpCfg); S.wpCfg = null; WPK = null; toast('Pengaturan disimpan'); render(); }
   catch (e) { b.disabled = false; b.textContent = 'Simpan pengaturan'; toast(e.message); }
+}
+
+/* ---------------- TEMPEL BANYAK (salin tabel dari dashboard withdraw) ----------------
+   Tiap baris dibaca otomatis: USERID, Order Id (→ Reference No), Tanggal Awal, Jumlah.
+   Kolom dicari dari isinya (tanggal "2026-12-24 12:04:50", jumlah "151,000.00"),
+   jadi tetap terbaca walau kolom centang / No ikut tersalin atau tidak. */
+function wpParseBaris(baris){
+  const t = baris.split('\t').map(x => x.replace(/[\u00a0\u200b]/g, ' ').trim());
+  const iTgl = t.findIndex(x => /^\d{4}[-\/]\d{1,2}[-\/]\d{1,2}[ T]+\d{1,2}:\d{2}(:\d{2})?$/.test(x));
+  if (iTgl < 0) return null;
+  const iNom = t.findIndex((x, i) => i > iTgl && /^\d{1,3}(,\d{3})*(\.\d{1,2})?$|^\d+(\.\d{1,2})?$/.test(x) && Number(x.replace(/,/g, '')) > 0);
+  const kode = x => /^[A-Za-z0-9][\w\-\/.#]{3,59}$/.test(x);
+  // Order Id: kolom sebelum tanggal yang bukan UUID (Third Id) dan berpola kode
+  let order = '';
+  for (let i = iTgl - 1; i >= 0; i--) {
+    const x = t[i];
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)) continue;
+    if (kode(x) && /[A-Za-z]/.test(x) && /\d/.test(x) && /-/.test(x)) { order = x; break; }
+  }
+  // USERID: isian pertama yang bukan nomor urut / kosong / centang
+  const user = t.find(x => x && !/^\d{1,4}$/.test(x) && !/^(☐|☑|✓|true|false)$/i.test(x)) || '';
+  return { player: user.slice(0, 40), orderId: order, tanggal: wpRapiTgl(t[iTgl]), nominal: iNom >= 0 ? Math.round(Number(t[iNom].replace(/,/g, ''))) : 0,
+    statusAsal: t[iNom + 1] || '' };
+}
+function wpTebakMerchant(order){
+  const o = String(order).toUpperCase();
+  return WPK.merchant.find(m => o.includes(String(m).toUpperCase().replace(/\s+/g, ''))) || '';
+}
+function wpMassalBaca(){
+  const m = S.wpM, teks = ($('#wpTeks') ? $('#wpTeks').value : m.teks) || '';
+  m.teks = teks;
+  m.baris = teks.split(/\r?\n/).filter(x => x.trim()).map(wpParseBaris).filter(Boolean).map(r => {
+    const masalah = !r.player ? 'USERID kosong' : !r.orderId ? 'Order Id tidak terbaca' : !r.tanggal ? 'tanggal tidak terbaca' : !r.nominal ? 'jumlah tidak terbaca'
+      : r.tanggal.slice(0, 10) > today() ? 'tanggal di masa depan' : '';
+    const sudah = WPK.list.find(x => x.status !== 'ditolak' && x.orderId.toLowerCase() === r.orderId.toLowerCase());
+    return Object.assign(r, { merchant: wpTebakMerchant(r.orderId) || m.merchant, pilih: !masalah && !sudah, masalah, sudah: sudah ? (sudah.status === 'selesai' ? 'sudah diproses' : 'sudah diajukan') : '', hasil: '' });
+  });
+  render();
+}
+function wpMassal(){
+  const m = S.wpM || (S.wpM = { situsId: (S.wpForm && S.wpForm.situsId) || WPK.situs[0].id, merchant: WPK.merchant[0], teks: '', baris: [], catatan: '' });
+  const siap = m.baris.filter(r => r.pilih && !r.hasil);
+  const total = siap.reduce((a, r) => a + r.nominal, 0);
+  $('#sub').innerHTML = `
+    <div class="card">
+      <div class="wp-judul"><h2>Tempel banyak sekaligus</h2><button class="btn ghost sm" onclick="S.wpMassal=false;render()">← Form satuan</button></div>
+      <p class="muted" style="margin-bottom:6px">Blok baris-baris di tabel withdraw dashboard (yang <i>wait for payment</i>), salin (Ctrl+C), lalu tempel di kotak bawah. USERID, Order Id, Tanggal Awal, dan Jumlah dibaca otomatis.</p>
+      <label>Situs</label>
+      <div class="chips" style="margin-bottom:0">${WPK.situs.map(x => `<button class="chip ${m.situsId === x.id ? 'on' : ''}" onclick="S.wpM.situsId='${x.id}';S.wpM.teks=$('#wpTeks').value;render()">${esc(x.nama)}</button>`).join('')}</div>
+      <label>Merchant QRIS <span class="muted" style="font-weight:400">(otomatis dari Order Id kalau terbaca, mis. KITATRUST)</span></label>
+      <div class="chips" style="margin-bottom:0">${WPK.merchant.map((x, i) => `<button class="chip ${m.merchant === x ? 'on' : ''}" onclick="S.wpM.merchant=WPK.merchant[${i}];S.wpM.baris.forEach(r=>{if(!wpTebakMerchant(r.orderId))r.merchant=S.wpM.merchant});S.wpM.teks=$('#wpTeks').value;render()">${esc(x)}</button>`).join('')}</div>
+      <label>Tempel data di sini</label>
+      <textarea id="wpTeks" rows="5" spellcheck="false" placeholder="Tempel baris tabel withdraw di sini (mis. 1 · userid · nama · rekening · bank · ORDER-ID · … · 2026-12-20 01:51:53 · - · 100,000.00 · wait for payment)"
+        onpaste="setTimeout(wpMassalBaca,0)" style="font-family:ui-monospace,monospace;font-size:12.5px;white-space:pre;overflow:auto">${esc(m.teks)}</textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" onclick="wpMassalBaca()">🔍 Baca data</button>
+        <button class="btn ghost" onclick="S.wpM.teks='';S.wpM.baris=[];render()">Kosongkan</button>
+      </div>
+      <label>Catatan untuk semua tiket (opsional)</label>
+      <input id="wpMCat" maxlength="200" value="${esc(m.catatan)}" oninput="S.wpM.catatan=this.value" placeholder="mis. Kendala pending Withdraw">
+    </div>
+    ${m.baris.length ? `<div class="card">
+      <h2>${m.baris.length} baris terbaca</h2>
+      <div class="wp-tabel-wrap"><table class="wp-tabel">
+        <thead><tr><th></th><th>USERID</th><th>Reference No</th><th>Tanggal</th><th class="kanan">Nominal</th><th>QRIS</th><th>Keterangan</th></tr></thead>
+        <tbody>${m.baris.map((r, i) => `<tr class="${r.hasil === 'ok' ? 'ok' : r.masalah || r.sudah || (r.hasil && r.hasil !== 'ok') ? 'redup' : ''}">
+          <td><input type="checkbox" ${r.pilih ? 'checked' : ''} ${r.masalah || r.hasil === 'ok' ? 'disabled' : ''} onchange="S.wpM.baris[${i}].pilih=this.checked;S.wpM.teks=$('#wpTeks').value;render()"></td>
+          <td><b>${esc(r.player)}</b></td><td class="mono">${esc(r.orderId || '—')}</td><td class="mono">${esc(r.tanggal || '—')}</td>
+          <td class="kanan mono">${r.nominal ? dpFmt(r.nominal) : '—'}</td><td>${esc(r.merchant)}</td>
+          <td>${r.hasil === 'ok' ? '<span class="b-ok badge">✓ terkirim</span>' : r.hasil ? `<span class="wp-err">${esc(r.hasil)}</span>`
+            : r.masalah ? `<span class="wp-err">${esc(r.masalah)}</span>` : r.sudah ? `<span class="muted">${esc(r.sudah)} — dilewati</span>` : ''}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <div class="muted" style="margin:10px 0;font-size:13px">${siap.length} tiket akan dikirim · total <b style="color:var(--ink)">${dpFmt(total)}</b> · situs <b style="color:var(--ink)">${esc((WPK.situs.find(x => x.id === m.situsId) || {}).nama || '')}</b></div>
+      <button class="btn" id="wpMBtn" ${siap.length ? '' : 'disabled'} onclick="wpMassalKirim()">Kirim ${siap.length} tiket ke atasan</button>
+    </div>` : ''}`;
+}
+async function wpMassalKirim(){
+  const m = S.wpM; m.teks = $('#wpTeks').value;
+  const siap = m.baris.filter(r => r.pilih && !r.hasil);
+  if (!siap.length) return;
+  const b = $('#wpMBtn'); b.disabled = true;
+  let ok = 0;
+  for (let i = 0; i < siap.length; i++) {
+    const r = siap[i];
+    if ($('#wpMBtn')) $('#wpMBtn').textContent = `Mengirim ${i + 1} / ${siap.length}…`;
+    try {
+      const o = await DB.wpAjukan({ situsId: m.situsId, merchant: r.merchant, tanggal: r.tanggal, player: r.player, orderId: r.orderId,
+        nominal: r.nominal, catatan: (m.catatan || '').trim() });
+      WPK.list.unshift(o); r.hasil = 'ok'; r.pilih = false; ok++;
+    } catch (e) { r.hasil = e.message; r.pilih = false; }
+  }
+  const gagal = siap.length - ok;
+  toast(`${ok} tiket terkirim` + (gagal ? ` · ${gagal} gagal (lihat keterangan)` : ''), 5000);
+  render();
 }

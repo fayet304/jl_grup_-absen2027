@@ -555,7 +555,7 @@ function keluarPaksa(pesan){
   if (typeof DPK !== 'undefined') DPK = null;                      // data deposit pending akun sebelumnya
   S.dpForm = S.dpCfg = null;
   if (typeof WPK !== 'undefined') WPK = null;                      // data withdraw pending akun sebelumnya
-  S.wpForm = S.wpCfg = null;
+  S.wpForm = S.wpCfg = S.wpM = null; S.wpMassal = false;
   if (pesan) toast(pesan, 7000);
   IP_TERAKHIR = null;
   render();
