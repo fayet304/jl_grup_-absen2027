@@ -384,5 +384,5 @@ function wpDaftarTerpilih(){
     .sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
 }
 function wpTeksDaftar(list){
-  return list.map(x => [`Situs : ${x.situsNama}${x.merchant ? ' · ' + x.merchant : ''}`, `Tanggal : ${x.tanggal}`, `USERID : ${x.player}`, `Reference No : ${x.orderId}`].join('\n')).join('\n\n');
+  return list.map(x => [`Situs : ${x.situsNama}${x.merchant ? ' · ' + x.merchant : ''}`, `Tanggal : ${x.tanggal}`, `USERID : ${x.player}`, `Reference No : ${x.orderId}`, `Nominal : ${dpFmt(x.nominal)}`].join('\n')).join('\n\n');
 }
