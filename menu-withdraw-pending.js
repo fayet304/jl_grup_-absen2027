@@ -59,7 +59,7 @@ Object.assign(DB_LOKAL, {                                            // mode cob
     const cfg = Object.assign({ akses: [] }, LS.get(P + 'wpCfg', {}));
     const situs = (LS.get(P + 'kasirCfg3', null) || { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n })) }).situs;
     const proses = !!PERM.prosesWithdraw;
-    return { list: LS.get(P + 'wpList', []).filter(x => proses || x.userId === ME.id), situs: situs.map(x => ({ id: x.id, nama: x.nama })),
+    return { list: LS.get(P + 'wpList', []), situs: situs.map(x => ({ id: x.id, nama: x.nama })),
       merchant: Object.assign({ merchant: ['KitaTrust', 'XPAY'] }, LS.get(P + 'dpCfg', {})).merchant, akses: cfg.akses, boleh: { proses, atur: peran(ME) === 'master' } };
   },
   async wpAjukan(o){
@@ -98,7 +98,7 @@ async function pageWp(){
   if (S.page !== 'wdpending') return;
   const nTunggu = WPK.list.filter(x => x.status === 'menunggu').length;
   const n = nTunggu ? ` <span class="tab-n">${nTunggu}</span>` : '';
-  const t = tabs('wdpending', [...(WPK.boleh.proses ? [['daftar', 'Daftar' + n], ['ajukan', 'Ajukan']] : [['ajukan', 'Ajukan'], ['daftar', 'Pengajuanku' + n]]),
+  const t = tabs('wdpending', [...(WPK.boleh.proses ? [['daftar', 'Daftar' + n], ['ajukan', 'Ajukan']] : [['ajukan', 'Ajukan'], ['daftar', 'Daftar' + n]]),
     ...(WPK.boleh.atur ? [['atur', 'Pengaturan']] : [])]);
   $('#main').innerHTML = `${t.html}<div id="sub"></div>`;
   ({ ajukan: wpForm, daftar: wpDaftar, atur: WPK.boleh.atur ? wpAturHtml : wpForm })[t.cur]();
