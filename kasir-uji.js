@@ -52,7 +52,7 @@ Object.assign(DB_LOKAL, {
     const hari = today();
     let cfg = LS.get(P + 'kasirCfg3', null);
     if (!cfg) {
-      cfg = { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n, saldoAwal: 0, mulai: hari })), penguji: [] };
+      cfg = { situs: ['pusattogel', 'kapalwin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + (n === 'kapalwin69' ? 'kapawin69' : n), nama: n, saldoAwal: 0, mulai: hari })), penguji: [] };
       if (ONLINE) {                                                  // isi contoh untuk pratinjau: 150.000 − 50.000 + 500.000 = 600.000
         cfg.situs[0].saldoAwal = 150000;
         const sh = { id: '', nama: '' };

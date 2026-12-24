@@ -14,7 +14,7 @@ daftarMenu({
 
 // Isi awal (dipakai sampai admin menyimpan sendiri). Link diisi lewat tombol "Atur link".
 const LINK_AWAL = (() => {
-  const situs = ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'];
+  const situs = ['pusattogel', 'kapalwin69', 'hujanwin', 'kapalwinv2'];
   const kartu = (id, ikon, judul, nama) => ({ id, ikon, judul, tombol: nama.map(n => ({ id: uid(), nama: n, url: '' })) });
   return [
     kartu('k-admin',     '🛠️', 'Panel Admin',     situs),

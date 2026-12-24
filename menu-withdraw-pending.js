@@ -57,7 +57,7 @@ Object.assign(DB_ONLINE, {
 Object.assign(DB_LOKAL, {                                            // mode coba: disimpan di perangkat ini
   async wpAll(){
     const cfg = Object.assign({ akses: [] }, LS.get(P + 'wpCfg', {}));
-    const situs = (LS.get(P + 'kasirCfg3', null) || { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n })) }).situs;
+    const situs = (LS.get(P + 'kasirCfg3', null) || { situs: ['pusattogel', 'kapalwin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + (n === 'kapalwin69' ? 'kapawin69' : n), nama: n })) }).situs;
     const proses = !!PERM.prosesWithdraw;
     return { list: LS.get(P + 'wpList', []), situs: situs.map(x => ({ id: x.id, nama: x.nama })),
       merchant: Object.assign({ merchant: ['KitaTrust', 'XPAY'] }, LS.get(P + 'dpCfg', {})).merchant, akses: cfg.akses, boleh: { proses, atur: peran(ME) === 'master' } };

@@ -28,7 +28,7 @@ Object.assign(DB_ONLINE, {
 Object.assign(DB_LOKAL, {                                            // mode coba: disimpan di perangkat ini
   async dpAll(){
     const cfg = Object.assign({ penguji: [], merchant: ['KitaTrust', 'XPAY'], hapusHari: 30 }, LS.get(P + 'dpCfg', {}));
-    const situs = (LS.get(P + 'kasirCfg3', null) || { situs: ['pusattogel', 'kapawin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + n, nama: n })) }).situs;
+    const situs = (LS.get(P + 'kasirCfg3', null) || { situs: ['pusattogel', 'kapalwin69', 'hujanwin', 'kapalwinv2'].map(n => ({ id: 's-' + (n === 'kapalwin69' ? 'kapawin69' : n), nama: n })) }).situs;
     const push = !!PERM.pushDeposit;
     return { list: LS.get(P + 'dpList', []).filter(x => push || x.userId === ME.id), situs: situs.map(x => ({ id: x.id, nama: x.nama })),
       merchant: cfg.merchant, penguji: cfg.penguji, hapusHari: cfg.hapusHari, boleh: { push, atur: peran(ME) === 'master' } };
